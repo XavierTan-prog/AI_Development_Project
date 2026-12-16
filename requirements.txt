@@ -1,0 +1,6 @@
+Flask==3.0.3
+groq
+python-dotenv
+pydantic
+gunicorn
+pytest
