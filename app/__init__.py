@@ -20,7 +20,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     load_dotenv()
     app = Flask(__name__)
 
-    secret_key = os.getenv("SECRET_KEY")
+    secret_key = (test_config or {}).get("SECRET_KEY") or os.getenv("SECRET_KEY")
     if not secret_key:
         secret_key = secrets.token_hex(32)
         app.logger.warning(

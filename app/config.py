@@ -36,3 +36,7 @@ FALLBACK_GENERAL_TOPIC = "General Knowledge"
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 LOG_FILE = PROJECT_ROOT / "logs" / "quiz_attempts.jsonl"
 LOG_REPLY_CHARS = 2000  # how much of a rejected AI reply to keep in the log
+
+# Games in progress (Phase 3): kept in memory on the server.
+GAME_MAX_AGE_SECONDS = 2 * 60 * 60  # unfinished games are removed after 2 hours
+MAX_GAMES = 500                     # the oldest games are removed beyond this many

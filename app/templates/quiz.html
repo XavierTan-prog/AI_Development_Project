@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Question {{ number }} of {{ total }}{% endblock %}
+
+{% block content %}
+<div class="quiz-header">
+  <span>{{ game.quiz.topic }} · {{ level_name }}</span>
+  <span>Question {{ number }} of {{ total }}</span>
+</div>
+<div class="progress" role="progressbar" aria-label="Quiz progress"
+     aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress }}">
+  <div class="progress-fill" style="width: {{ progress }}%"></div>
+</div>
+
+{% if game.quiz.source == "fallback" %}
+<p class="alert alert-info">
+  The AI couldn't make a quiz about <strong>{{ game.requested_topic }}</strong> just now,
+  so these {% if game.quiz.topic != game.requested_topic %}<strong>{{ game.quiz.topic }}</strong> {% endif %}questions
+  come from PromptPop's own question bank.
+</p>
+{% endif %}
+
+<h1 class="question">{{ question.question }}</h1>
+
+{% if not revealed %}
+{# Before answering: the options are buttons and the page doesn't contain the answer. #}
+<form method="post" action="{{ url_for('game.answer') }}" class="options">
+  <input type="hidden" name="question" value="{{ index }}">
+  {% for option in question.options %}
+  <button type="submit" name="choice" value="{{ loop.index0 }}" class="option">
+    <span class="option-letter">{{ "ABCD"[loop.index0] }}</span>
+    <span class="option-text">{{ option }}</span>
+  </button>
+  {% endfor %}
+</form>
+
+{% else %}
+{# After answering: show which was right, which they picked, and why. #}
+<ul class="options answered">
+  {% for option in question.options %}
+  {% set i = loop.index0 %}
+  <li class="option{% if i == correct %} is-correct{% elif i == chosen %} is-wrong{% endif %}">
+    <span class="option-letter">{{ "ABCD"[i] }}</span>
+    <span class="option-text">{{ option }}</span>
+    {% if i == correct and i == chosen %}<span class="option-tag">✓ Your answer</span>
+    {% elif i == correct %}<span class="option-tag">✓ Correct answer</span>
+    {% elif i == chosen %}<span class="option-tag">✗ Your answer</span>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+
+<div class="feedback {{ 'feedback-right' if is_right else 'feedback-wrong' }}" role="status">
+  <p class="feedback-title">{{ "Correct! 🎉" if is_right else "Not quite." }}</p>
+  <p>{{ question.explanation }}</p>
+</div>
+
+<form method="post" action="{{ url_for('game.next_question') }}" class="next-form">
+  <input type="hidden" name="question" value="{{ index }}">
+  <button type="submit" class="button primary" autofocus>
+    {{ "See results" if is_last else "Next question" }} →
+  </button>
+</form>
+{% endif %}
+
+<p class="score-line">Score so far: {{ game.score }} of {{ game.answers|length }}</p>
+{% endblock %}

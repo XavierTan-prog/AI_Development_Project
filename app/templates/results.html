@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ "You win!" if won else "Results" }}{% endblock %}
+
+{% block content %}
+<section class="result-banner {{ 'result-win' if won else 'result-lose' }}">
+  <p class="result-emoji" aria-hidden="true">{{ "🏆" if won else "💪" }}</p>
+  <h1>{{ "You win!" if won else "Not this time" }}</h1>
+  <p class="result-score"><strong>{{ score }}</strong> of {{ total }} correct ({{ percent }}%)</p>
+  <p class="lead">
+    {{ game.quiz.topic }} · {{ level_name }}. You needed {{ needed }} to win.
+    {% if not won %}{{ "So close, have another go!" if score == needed - 1 else "Have another go!" }}{% endif %}
+  </p>
+
+  <div class="result-actions">
+    <form method="post" action="{{ url_for('game.play_again') }}"
+          class="generates-quiz" data-status="generating">
+      <button type="submit" class="button primary">Play again</button>
+    </form>
+    <a class="button secondary" href="{{ url_for('game.topic') }}">New topic</a>
+  </div>
+  <div class="generating" id="generating" role="status" hidden>
+    <span class="spinner" aria-hidden="true"></span>
+    <span>Generating new questions… this can take a few seconds.</span>
+  </div>
+</section>
+
+<h2 class="review-title">Review your answers</h2>
+<ol class="review">
+  {% for item in review %}
+  <li class="review-item {{ 'review-right' if item.is_right else 'review-wrong' }}">
+    <p class="review-question">{{ item.question }}</p>
+    <p>Your answer: <strong>{{ item.chosen }}</strong> {{ "✓" if item.is_right else "✗" }}</p>
+    {% if not item.is_right %}
+    <p>Correct answer: <strong>{{ item.correct }}</strong></p>
+    {% endif %}
+    <p class="review-explanation">{{ item.explanation }}</p>
+  </li>
+  {% endfor %}
+</ol>
+
+<script src="{{ url_for('static', filename='loading.js') }}"></script>
+{% endblock %}

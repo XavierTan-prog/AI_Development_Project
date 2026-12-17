@@ -1,16 +1,9 @@
-"""Tests for app/routes.py: the topic and level pages, using Flask's test client."""
+"""Tests for app/routes.py: the topic and level pages, using Flask's test client.
+(The client fixture is in conftest.py; it fakes quiz generation.)"""
 import pytest
 
-from app import create_app
 from app.config import LEVELS, PRESET_TOPICS
-from app.routes import needed_to_pass
-
-
-@pytest.fixture
-def client():
-    """A browser stand-in for the game. Each test starts with an empty session."""
-    app = create_app({"TESTING": True, "SECRET_KEY": "test-secret"})
-    return app.test_client()
+from app.game_state import needed_to_pass
 
 
 def choose_topic(client, topic="Volcanoes"):
@@ -97,12 +90,20 @@ def test_nothing_is_selected_when_coming_back_to_level(client):
 
 
 @pytest.mark.parametrize("level", ["easy", "Medium", "HARD"])
-def test_good_level_is_saved_and_goes_to_start(client, level):
-    choose_topic(client)
+def test_good_level_starts_a_game(client, fake_generator, level):
+    choose_topic(client, "Volcanoes")
     response = client.post("/level", data={"level": level})
-    assert response.status_code == 302 and response.headers["Location"] == "/start"
+    assert response.status_code == 302 and response.headers["Location"] == "/quiz"
+    assert fake_generator.calls == [("Volcanoes", level.lower())]
     with client.session_transaction() as session:
         assert session["level"] == level.lower()
+        assert session["game_id"]
+
+
+def test_level_page_shows_generating_message_support(client):
+    choose_topic(client)
+    page = client.get("/level").get_data(as_text=True)
+    assert "generates-quiz" in page and "loading.js" in page and "Generating your quiz" in page
 
 
 @pytest.mark.parametrize("level", ["", "expert", "1"])
@@ -116,19 +117,3 @@ def test_bad_level_shows_error(client, level):
 def test_choosing_a_level_without_a_topic_goes_back(client):
     response = client.post("/level", data={"level": "easy"})
     assert response.status_code == 302 and response.headers["Location"] == "/"
-
-
-# ---- start (placeholder until the quiz page exists) ----------------------
-
-
-def test_start_needs_topic_and_level(client):
-    assert client.get("/start").headers["Location"] == "/"
-    choose_topic(client)
-    assert client.get("/start").headers["Location"] == "/level"
-
-
-def test_start_confirms_the_choices(client):
-    choose_topic(client, "Volcanoes")
-    client.post("/level", data={"level": "hard"})
-    page = client.get("/start").get_data(as_text=True)
-    assert "Volcanoes" in page and "Hard" in page

@@ -1,6 +1,8 @@
-"""The game's web pages. So far: choosing a topic and a level.
+"""The game's web pages.
 
-Flow:  /  (topic)  ->  /level  ->  /start  (quiz and results come next)
+Flow:  /  (topic)  ->  /level  ->  /quiz (one question at a time)  ->  /results
+
+Choosing a level generates the quiz and starts a game (see game_state.py).
 
 The player's choices are kept in Flask's session, a cookie that Flask signs
 with SECRET_KEY so the player can't tamper with it. Every form is a POST that
@@ -8,31 +10,18 @@ redirects to the next page (the "Post/Redirect/Get" pattern), so refreshing a
 page never resubmits a form. The pages always start with nothing selected,
 even when the player goes back to change a choice.
 """
-import math
+import logging
 
 from flask import Blueprint, redirect, render_template, request, session, url_for
 
 from app.config import LEVELS, MAX_TOPIC_LENGTH, PRESET_TOPICS
+from app.errors import QuizGenerationError
+from app.game_state import Game, games, needed_to_pass
+from app.quiz_generator import generate_quiz
 from app.validators import clean_topic
 
 bp = Blueprint("game", __name__)
-
-
-def needed_to_pass(level: str) -> int:
-    """How many questions the player must get right to win at this level.
-
-    The pass mark from config.py is rounded up, e.g. 70% of 8 questions
-    needs 6 correct. (Rounding first avoids float errors such as
-    5 × 0.6 = 3.0000000000000004 rounding up to 4.)
-
-    Args:
-        level: The difficulty key from config.LEVELS.
-
-    Returns:
-        The number of correct answers needed.
-    """
-    cfg = LEVELS[level]
-    return math.ceil(round(cfg["num_questions"] * cfg["pass_mark"], 6))
+logger = logging.getLogger(__name__)
 
 
 def _render_topic_page(error: str | None = None, typed: str = "", status: int = 200):
@@ -118,29 +107,183 @@ def level():
 
 @bp.post("/level")
 def choose_level():
-    """Check the chosen level, save it in the session and go on to start the quiz."""
+    """Check the chosen level, generate the quiz and start the game.
+
+    Generating can take a few seconds (longer if Groq is rate-limiting and
+    the game has to wait); the level page shows a "Generating..." message
+    meanwhile.
+    """
     if "topic" not in session:
         return redirect(url_for("game.topic"))
     chosen = request.form.get("level", "").strip().lower()
     if chosen not in LEVELS:
         return _render_level_page(error="Please choose Easy, Medium or Hard.", status=400)
     session["level"] = chosen
-    return redirect(url_for("game.start_quiz"))
+    return _start_game(session["topic"], chosen)
 
 
-@bp.get("/start")
-def start_quiz():
-    """Placeholder until the quiz page is built: confirms the player's choices."""
-    if "topic" not in session:
-        return redirect(url_for("game.topic"))
-    if "level" not in session:
-        return redirect(url_for("game.level"))
+def _start_game(topic: str, level: str):
+    """Generate a quiz, store a new game and send the player to the first question.
+
+    generate_quiz() falls back to the question bank if the AI fails, so the
+    only error left is a broken fallback file, which gets a friendly page.
+
+    Args:
+        topic: The cleaned topic from the session.
+        level: The difficulty key.
+    """
+    try:
+        quiz = generate_quiz(topic, level)
+    except (ValueError, QuizGenerationError):
+        logger.exception("Couldn't create a quiz for topic=%r level=%r", topic, level)
+        return _message(
+            "We couldn't make your quiz",
+            "Something went wrong while making your questions. Please try again in a moment.",
+            url_for("game.level"), "Try again", status=503,
+        )
+    games.delete(session.get("game_id"))  # one game per player at a time
+    game = games.create(quiz, requested_topic=topic)
+    session["game_id"] = game.id
+    return redirect(url_for("game.quiz"))
+
+
+def _current_game() -> Game | None:
+    """The player's game, found by the ID in their session (None if missing or expired)."""
+    return games.get(session.get("game_id"))
+
+
+def _message(title: str, message: str, link_url: str, link_text: str, status: int = 200, step: int | None = None):
+    """Show a simple page with a heading, a sentence and one button."""
     return render_template(
-        "message.html",
+        "message.html", step=step, title=title, message=message, link_url=link_url, link_text=link_text
+    ), status
+
+
+def _game_ended():
+    """The page shown when there's no game to continue (expired, or never started)."""
+    return _message(
+        "This game has ended",
+        "Games are cleared after a while, or when the server restarts. Start a new one whenever you're ready!",
+        url_for("game.topic"), "Start a new game", status=404,
+    )
+
+
+def _form_int(name: str) -> int | None:
+    """Read a whole number from the submitted form, or None if it's missing or not a number."""
+    try:
+        return int(request.form.get(name, ""))
+    except ValueError:
+        return None
+
+
+@bp.get("/quiz")
+def quiz():
+    """Show the current question, or its feedback once it's been answered.
+
+    The correct answer is only sent to the browser after the player has
+    answered, so it can't be found in the page source beforehand.
+    """
+    game = _current_game()
+    if game is None:
+        return _game_ended()
+    if game.is_finished:
+        return redirect(url_for("game.results"))
+
+    q = game.question
+    revealed = game.is_revealed
+    chosen = game.answers[game.current] if revealed else None
+    return render_template(
+        "quiz.html",
         step=3,
-        title="Ready to play!",
-        message=f"Topic: {session['topic']} · Level: {session['level'].capitalize()}. "
-        "The quiz page is the next part of Phase 3.",
-        link_url=url_for("game.level"),
-        link_text="Change level",
+        game=game,
+        question=q,
+        index=game.current,
+        number=game.current + 1,
+        total=game.total,
+        progress=round(100 * (game.current + (1 if revealed else 0)) / game.total),
+        revealed=revealed,
+        chosen=chosen,
+        correct=q.answer_index if revealed else None,
+        is_right=revealed and chosen == q.answer_index,
+        is_last=game.current == game.total - 1,
+        level_name=game.quiz.level.capitalize(),
+    )
+
+
+@bp.post("/quiz/answer")
+def answer():
+    """Record the player's answer, then show its feedback.
+
+    Answers for the wrong question (e.g. after pressing back) or a second
+    answer to the same question are ignored; the player just sees their
+    current question again.
+    """
+    game = _current_game()
+    if game is None:
+        return _game_ended()
+    question_index, choice = _form_int("question"), _form_int("choice")
+    if question_index is not None and choice is not None:
+        game.answer(question_index, choice)
+    return redirect(url_for("game.quiz"))
+
+
+@bp.post("/quiz/next")
+def next_question():
+    """Move on from an answered question, to the next one or to the results."""
+    game = _current_game()
+    if game is None:
+        return _game_ended()
+    question_index = _form_int("question")
+    if question_index is not None:
+        game.advance(question_index)
+    if game.is_finished:
+        return redirect(url_for("game.results"))
+    return redirect(url_for("game.quiz"))
+
+
+@bp.get("/results")
+def results():
+    """Show the score, win or lose, and a review of every question.
+
+    A player who hasn't answered every question is sent back to the quiz.
+    """
+    game = _current_game()
+    if game is None:
+        return _game_ended()
+    if not game.all_answered:
+        return redirect(url_for("game.quiz"))
+    return render_template(
+        "results.html",
+        step=4,
+        game=game,
+        score=game.score,
+        total=game.total,
+        needed=game.needed,
+        percent=round(100 * game.score / game.total),
+        won=game.won,
+        review=game.review(),
+        level_name=game.quiz.level.capitalize(),
+    )
+
+
+@bp.post("/play-again")
+def play_again():
+    """Start a new game with the same topic and level (new questions)."""
+    if "topic" not in session or "level" not in session:
+        return redirect(url_for("game.topic"))
+    return _start_game(session["topic"], session["level"])
+
+
+@bp.app_errorhandler(404)
+def not_found(error):
+    """Friendly page for an address that doesn't exist."""
+    return _message("Page not found", "We couldn't find that page.", url_for("game.topic"), "Go to the start", 404)
+
+
+@bp.app_errorhandler(500)
+def server_error(error):
+    """Friendly page instead of a traceback when something unexpected breaks."""
+    return _message(
+        "Something went wrong", "Sorry, something broke on our side. Please try again.",
+        url_for("game.topic"), "Go to the start", 500,
     )

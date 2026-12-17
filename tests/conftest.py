@@ -111,3 +111,56 @@ def waits():
     """A fake sleep, so retry tests run instantly. Pass waits.sleep as
     generate_quiz's sleep, then check the list for the waits it asked for."""
     return Waits()
+
+
+# ---- helpers for the web pages ----------------------------------------------
+
+
+def make_quiz(level: str = "easy", topic: str = "Volcanoes", source: str = "ai"):
+    """A valid quiz for a level. The correct answer is always option 0
+    ("Carbon dioxide <n>"), so tests know which choice is right."""
+    from app.config import FALLBACK_GENERAL_TOPIC, LEVELS
+    from app.validators import validate_quiz
+
+    count = LEVELS[level]["num_questions"]
+    quiz = validate_quiz({"questions": [make_question(i) for i in range(count)]}, topic, level)
+    quiz.source = source
+    if source == "fallback":
+        quiz.topic = FALLBACK_GENERAL_TOPIC
+        quiz.fallback_reason = "Groq rate limit reached (429)."
+    return quiz
+
+
+class FakeGenerator:
+    """Stands in for generate_quiz() in the web app. Records each call and
+    returns make_quiz(); set .source = "fallback" or .error = SomeError() to change that."""
+
+    def __init__(self):
+        self.calls = []
+        self.source = "ai"
+        self.error = None
+
+    def __call__(self, topic, level):
+        self.calls.append((topic, level))
+        if self.error:
+            raise self.error
+        return make_quiz(level, topic, self.source)
+
+
+@pytest.fixture
+def fake_generator(monkeypatch):
+    """Replaces the web app's quiz generator, so page tests never call Groq."""
+    generator = FakeGenerator()
+    monkeypatch.setattr("app.routes.generate_quiz", generator)
+    return generator
+
+
+@pytest.fixture
+def client(fake_generator):
+    """A browser stand-in for the game, with an empty session and no games stored."""
+    from app import create_app
+    from app.game_state import games
+
+    app = create_app({"TESTING": True, "SECRET_KEY": "test-secret"})
+    yield app.test_client()
+    games.clear()

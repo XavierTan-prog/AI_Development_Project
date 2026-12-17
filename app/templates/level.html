@@ -14,7 +14,8 @@
 <p class="alert alert-error" role="alert">{{ error }}</p>
 {% endif %}
 
-<form method="post" action="{{ url_for('game.choose_level') }}" class="level-grid">
+<form method="post" action="{{ url_for('game.choose_level') }}"
+      class="level-grid generates-quiz" data-status="generating">
   {% for lvl in levels %}
   <button type="submit" name="level" value="{{ lvl.key }}"
           class="choice level-{{ lvl.key }}">
@@ -25,4 +26,11 @@
   </button>
   {% endfor %}
 </form>
+
+<div class="generating" id="generating" role="status" hidden>
+  <span class="spinner" aria-hidden="true"></span>
+  <span>Generating your quiz about <strong>{{ topic }}</strong>… this can take a few seconds.</span>
+</div>
+
+<script src="{{ url_for('static', filename='loading.js') }}"></script>
 {% endblock %}
