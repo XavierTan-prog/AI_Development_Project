@@ -1,5 +1,6 @@
 """Checks that AI-generated quiz data is safe and well-formed before the game uses it."""
 import re
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
@@ -94,9 +95,23 @@ class Question(BaseModel):
 
 
 class Quiz(BaseModel):
+    """A complete quiz, ready for the game.
+
+    Attributes:
+        topic: What the quiz is about.
+        level: "easy", "medium" or "hard".
+        questions: The validated questions.
+        source: "ai" if the model wrote it, "fallback" if it came from the
+            pre-written question bank.
+        fallback_reason: Why the fallback was used (None for AI quizzes).
+            Useful for logs; the player only needs a short notice.
+    """
+
     topic: str
     level: str
     questions: list[Question]
+    source: Literal["ai", "fallback"] = "ai"
+    fallback_reason: str | None = None
 
 
 def clean_topic(topic: str) -> str:

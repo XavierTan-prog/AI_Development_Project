@@ -23,6 +23,7 @@ from app.errors import (
     seconds_to_wait,
     translate_groq_error,
 )
+from app.fallback import fallback_quiz
 from app.validators import Quiz, clean_topic, validate_quiz
 
 load_dotenv()
@@ -188,13 +189,11 @@ def shuffle_options(quiz: Quiz, rng: random.Random | None = None) -> Quiz:
     return quiz
 
 
-def generate_quiz(topic: str, level: str, client: Groq | None = None, sleep=time.sleep) -> Quiz:
-    """Produce a complete, checked quiz. This is the function the game calls.
+def _generate_with_ai(topic: str, level: str, client: Groq | None, sleep) -> Quiz:
+    """Ask the AI for a quiz, retrying up to MAX_ATTEMPTS times.
 
-    Steps: check the level, clean the topic, then try up to MAX_ATTEMPTS times
-    to call the AI, parse its reply and validate the quiz. On success, the
-    options are shuffled and the quiz is returned. What happens on a failure
-    depends on its kind:
+    Each attempt calls the AI, parses its reply and validates the quiz.
+    What happens on a failure depends on its kind:
       - The AI's quiz fails validation: retry straight away, telling the
         model what was wrong.
       - Temporary API error: wait (Groq's retry-after time, or exponential
@@ -203,26 +202,18 @@ def generate_quiz(topic: str, level: str, client: Groq | None = None, sleep=time
       - Permanent API error (bad key, unknown model): give up immediately.
 
     Args:
-        topic: The topic as the player typed or picked it.
-        level: "easy", "medium" or "hard" (any capitalisation).
-        client: Optional Groq client; leave it out to create one from .env.
-            Tests pass a fake client here so no real API call is made.
-        sleep: The function used to wait between retries. Tests pass a fake
-            one so they don't actually wait.
+        topic: The cleaned topic.
+        level: The difficulty key from config.LEVELS.
+        client: A Groq client, or None to create one from .env.
+        sleep: The function used to wait between retries.
 
     Returns:
-        A validated Quiz with shuffled options.
+        A validated Quiz written by the AI. Its options are not shuffled yet.
 
     Raises:
-        ValueError: If the level or topic is invalid (the player's fault).
-        QuizGenerationError: If no valid quiz could be produced (not the
-            player's fault). The message says why.
+        QuizGenerationError: If no valid quiz could be produced. The message
+            says why.
     """
-    level = level.lower()
-    if level not in LEVELS:
-        raise ValueError(f"Level must be one of: {', '.join(LEVELS)}")
-    topic = clean_topic(topic)
-
     client = client or get_client()
     feedback = None
     last_problem = None
@@ -230,8 +221,7 @@ def generate_quiz(topic: str, level: str, client: Groq | None = None, sleep=time
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             raw = call_model(build_messages(topic, level, feedback), client)
-            quiz = validate_quiz(parse_response(raw), topic, level)
-            return shuffle_options(quiz)
+            return validate_quiz(parse_response(raw), topic, level)
 
         except QuizValidationError as err:
             last_problem = f"the AI's quiz failed validation: {err}"
@@ -251,16 +241,67 @@ def generate_quiz(topic: str, level: str, client: Groq | None = None, sleep=time
     raise QuizGenerationError(f"Gave up after {MAX_ATTEMPTS} attempts. Last problem: {last_problem}")
 
 
+def generate_quiz(
+    topic: str,
+    level: str,
+    client: Groq | None = None,
+    sleep=time.sleep,
+    use_fallback: bool = True,
+) -> Quiz:
+    """Produce a complete, checked quiz. This is the function the game calls.
+
+    Steps: check the level, clean the topic, ask the AI for a quiz (with
+    retries, see _generate_with_ai). If the AI can't produce one for any
+    reason, use pre-written questions from the fallback bank instead, so the
+    player can always play. Finally, shuffle the options.
+
+    Args:
+        topic: The topic as the player typed or picked it.
+        level: "easy", "medium" or "hard" (any capitalisation).
+        client: Optional Groq client; leave it out to create one from .env.
+            Tests pass a fake client here so no real API call is made.
+        sleep: The function used to wait between retries. Tests pass a fake
+            one so they don't actually wait.
+        use_fallback: Set to False to get the error instead of fallback
+            questions (useful in tests and when measuring the AI alone).
+
+    Returns:
+        A validated Quiz with shuffled options. Check quiz.source to see
+        whether it came from the AI ("ai") or the bank ("fallback").
+
+    Raises:
+        ValueError: If the level or topic is invalid (the player's fault).
+        QuizGenerationError: If the AI failed and use_fallback is False, or
+            the fallback file itself is broken.
+    """
+    level = level.lower()
+    if level not in LEVELS:
+        raise ValueError(f"Level must be one of: {', '.join(LEVELS)}")
+    topic = clean_topic(topic)
+
+    try:
+        quiz = _generate_with_ai(topic, level, client, sleep)
+    except QuizGenerationError as err:
+        if not use_fallback:
+            raise
+        logger.warning("Couldn't get a quiz from the AI (%s). Using the fallback question bank.", err)
+        quiz = fallback_quiz(topic, level)
+        quiz.fallback_reason = str(err)
+    return shuffle_options(quiz)
+
+
 def print_quiz(quiz: Quiz) -> None:
     """Print a quiz to the terminal for manual checking.
 
     Each question is shown with options A to D, the correct one marked with
-    "*", followed by its explanation.
+    "*", followed by its explanation. The header says whether the quiz was
+    written by the AI or came from the fallback bank.
 
     Args:
         quiz: The Quiz to print.
     """
-    print(f"\n{quiz.topic} ({quiz.level}), {len(quiz.questions)} questions\n")
+    source = "written by the AI" if quiz.source == "ai" else "from the fallback question bank"
+    print(f"\n{quiz.topic} ({quiz.level}), {len(quiz.questions)} questions, {source}\n")
     for n, q in enumerate(quiz.questions, start=1):
         print(f"Q{n}. {q.question}")
         for i, opt in enumerate(q.options):
@@ -274,10 +315,12 @@ def main() -> int:
 
     Reads the topic and optional level (default "medium") from the command,
     generates a quiz and prints it. Errors are printed as one line instead
-    of a traceback.
+    of a traceback. Add --no-fallback to see the AI's error instead of
+    getting fallback questions.
 
     Example:
         python -m app.quiz_generator "Photosynthesis" easy
+        python -m app.quiz_generator "Photosynthesis" easy --no-fallback
 
     Returns:
         0 if a quiz was printed, 1 if something went wrong.
@@ -285,10 +328,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Generate a quiz from the terminal.")
     parser.add_argument("topic")
     parser.add_argument("level", nargs="?", default="medium", choices=list(LEVELS))
+    parser.add_argument(
+        "--no-fallback", action="store_true", help="show the error instead of using fallback questions"
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")  # show retries
     try:
-        quiz = generate_quiz(args.topic, args.level)
+        quiz = generate_quiz(args.topic, args.level, use_fallback=not args.no_fallback)
     except (ValueError, QuizGenerationError) as err:
         print(f"Error: {err}", file=sys.stderr)
         return 1

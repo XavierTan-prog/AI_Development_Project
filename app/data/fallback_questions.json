@@ -1,0 +1,674 @@
+{
+  "Mathematics": [
+    {
+      "question": "What is the value of 7 × 8?",
+      "options": [
+        "56",
+        "54",
+        "63",
+        "48"
+      ],
+      "answer_index": 0,
+      "explanation": "7 × 8 = 56."
+    },
+    {
+      "question": "Which of these numbers is a prime number?",
+      "options": [
+        "13",
+        "15",
+        "21",
+        "27"
+      ],
+      "answer_index": 0,
+      "explanation": "13 has no divisors other than 1 and itself; 15, 21 and 27 are all divisible by 3."
+    },
+    {
+      "question": "What do the interior angles of any triangle add up to?",
+      "options": [
+        "180 degrees",
+        "90 degrees",
+        "270 degrees",
+        "360 degrees"
+      ],
+      "answer_index": 0,
+      "explanation": "The three interior angles of a triangle always sum to 180 degrees."
+    },
+    {
+      "question": "What is the square root of 144?",
+      "options": [
+        "12",
+        "14",
+        "11",
+        "16"
+      ],
+      "answer_index": 0,
+      "explanation": "12 × 12 = 144."
+    },
+    {
+      "question": "What is 15% of 200?",
+      "options": [
+        "30",
+        "15",
+        "20",
+        "35"
+      ],
+      "answer_index": 0,
+      "explanation": "15% of 200 is 0.15 × 200 = 30."
+    },
+    {
+      "question": "Which theorem states that in a right-angled triangle a² + b² = c²?",
+      "options": [
+        "Pythagorean theorem",
+        "Fermat's Last Theorem",
+        "Bayes' theorem",
+        "Central limit theorem"
+      ],
+      "answer_index": 0,
+      "explanation": "The Pythagorean theorem relates the two shorter sides of a right-angled triangle to its hypotenuse."
+    },
+    {
+      "question": "What is the value of pi rounded to two decimal places?",
+      "options": [
+        "3.14",
+        "3.41",
+        "3.16",
+        "3.12"
+      ],
+      "answer_index": 0,
+      "explanation": "Pi is approximately 3.14159, which rounds to 3.14."
+    },
+    {
+      "question": "What is the next number in the sequence 2, 4, 8, 16, ...?",
+      "options": [
+        "32",
+        "24",
+        "20",
+        "30"
+      ],
+      "answer_index": 0,
+      "explanation": "Each number doubles the one before it, so 16 × 2 = 32."
+    },
+    {
+      "question": "How many sides does a hexagon have?",
+      "options": [
+        "Six",
+        "Five",
+        "Seven",
+        "Eight"
+      ],
+      "answer_index": 0,
+      "explanation": "A hexagon is a polygon with six sides."
+    },
+    {
+      "question": "What is the derivative of x² with respect to x?",
+      "options": [
+        "2x",
+        "x",
+        "x²",
+        "2"
+      ],
+      "answer_index": 0,
+      "explanation": "By the power rule, the derivative of xⁿ is n·xⁿ⁻¹, so x² becomes 2x."
+    }
+  ],
+  "Science": [
+    {
+      "question": "What is the chemical symbol for gold?",
+      "options": [
+        "Au",
+        "Ag",
+        "Gd",
+        "Go"
+      ],
+      "answer_index": 0,
+      "explanation": "Au comes from aurum, the Latin word for gold. Ag is silver."
+    },
+    {
+      "question": "Which planet is known as the Red Planet?",
+      "options": [
+        "Mars",
+        "Venus",
+        "Jupiter",
+        "Mercury"
+      ],
+      "answer_index": 0,
+      "explanation": "Iron oxide (rust) on its surface gives Mars its reddish colour."
+    },
+    {
+      "question": "Which gas do plants take in from the air for photosynthesis?",
+      "options": [
+        "Carbon dioxide",
+        "Oxygen",
+        "Nitrogen",
+        "Hydrogen"
+      ],
+      "answer_index": 0,
+      "explanation": "Plants use carbon dioxide, water and light to make glucose, releasing oxygen."
+    },
+    {
+      "question": "Which part of a cell produces most of its energy in the form of ATP?",
+      "options": [
+        "Mitochondria",
+        "Nucleus",
+        "Ribosome",
+        "Cell wall"
+      ],
+      "answer_index": 0,
+      "explanation": "Mitochondria carry out cellular respiration, which produces most of a cell's ATP."
+    },
+    {
+      "question": "At sea level, at what temperature does pure water boil?",
+      "options": [
+        "100 °C",
+        "90 °C",
+        "110 °C",
+        "120 °C"
+      ],
+      "answer_index": 0,
+      "explanation": "At standard sea-level pressure, pure water boils at 100 °C."
+    },
+    {
+      "question": "What is the hardest naturally occurring substance?",
+      "options": [
+        "Diamond",
+        "Quartz",
+        "Iron",
+        "Granite"
+      ],
+      "answer_index": 0,
+      "explanation": "Diamond, a form of carbon, is the hardest natural material."
+    },
+    {
+      "question": "Which force keeps the planets in orbit around the Sun?",
+      "options": [
+        "Gravity",
+        "Magnetism",
+        "Friction",
+        "Air resistance"
+      ],
+      "answer_index": 0,
+      "explanation": "The Sun's gravity pulls on each planet and keeps it in orbit."
+    },
+    {
+      "question": "How many bones are there in a typical adult human skeleton?",
+      "options": [
+        "206",
+        "186",
+        "216",
+        "306"
+      ],
+      "answer_index": 0,
+      "explanation": "A typical adult skeleton has 206 bones; babies are born with more, which fuse over time."
+    },
+    {
+      "question": "Roughly how fast does light travel in a vacuum?",
+      "options": [
+        "About 300,000 km per second",
+        "About 300,000 km per hour",
+        "About 30,000 km per second",
+        "About 3,000 km per second"
+      ],
+      "answer_index": 0,
+      "explanation": "The speed of light in a vacuum is about 299,792 km per second."
+    },
+    {
+      "question": "Which particle in an atom has a negative electric charge?",
+      "options": [
+        "Electron",
+        "Proton",
+        "Neutron",
+        "Photon"
+      ],
+      "answer_index": 0,
+      "explanation": "Electrons are negatively charged; protons are positive and neutrons have no charge."
+    }
+  ],
+  "History": [
+    {
+      "question": "In which year did World War II end?",
+      "options": [
+        "1945",
+        "1939",
+        "1918",
+        "1950"
+      ],
+      "answer_index": 0,
+      "explanation": "World War II ended in 1945, with Germany surrendering in May and Japan in September."
+    },
+    {
+      "question": "Who was the first person to walk on the Moon?",
+      "options": [
+        "Neil Armstrong",
+        "Buzz Aldrin",
+        "Yuri Gagarin",
+        "John Glenn"
+      ],
+      "answer_index": 0,
+      "explanation": "Neil Armstrong stepped onto the Moon on 20 July 1969 during Apollo 11; Buzz Aldrin followed him."
+    },
+    {
+      "question": "Which ancient civilisation built the pyramids of Giza?",
+      "options": [
+        "The ancient Egyptians",
+        "The Romans",
+        "The ancient Greeks",
+        "The Maya"
+      ],
+      "answer_index": 0,
+      "explanation": "The pyramids of Giza were built by the ancient Egyptians around 4,500 years ago."
+    },
+    {
+      "question": "In which year did the Berlin Wall fall?",
+      "options": [
+        "1989",
+        "1991",
+        "1985",
+        "1961"
+      ],
+      "answer_index": 0,
+      "explanation": "The Berlin Wall fell on 9 November 1989. It had been built in 1961."
+    },
+    {
+      "question": "Which city was the capital of the Byzantine Empire?",
+      "options": [
+        "Constantinople",
+        "Rome",
+        "Athens",
+        "Alexandria"
+      ],
+      "answer_index": 0,
+      "explanation": "Constantinople, now Istanbul, was the Byzantine capital until 1453."
+    },
+    {
+      "question": "Who was the first President of the United States?",
+      "options": [
+        "George Washington",
+        "Thomas Jefferson",
+        "Abraham Lincoln",
+        "John Adams"
+      ],
+      "answer_index": 0,
+      "explanation": "George Washington served as the first US President from 1789 to 1797."
+    },
+    {
+      "question": "In which year did Christopher Columbus first reach the Americas?",
+      "options": [
+        "1492",
+        "1498",
+        "1512",
+        "1453"
+      ],
+      "answer_index": 0,
+      "explanation": "Columbus's first voyage reached the Caribbean in October 1492."
+    },
+    {
+      "question": "In which country did the Industrial Revolution begin?",
+      "options": [
+        "Great Britain",
+        "France",
+        "Germany",
+        "The United States"
+      ],
+      "answer_index": 0,
+      "explanation": "The Industrial Revolution began in Great Britain in the late 18th century."
+    },
+    {
+      "question": "Which ship sank on its maiden voyage in 1912 after striking an iceberg?",
+      "options": [
+        "Titanic",
+        "Lusitania",
+        "Britannic",
+        "Queen Mary"
+      ],
+      "answer_index": 0,
+      "explanation": "RMS Titanic sank in the North Atlantic in April 1912."
+    },
+    {
+      "question": "In which year did Singapore become an independent country?",
+      "options": [
+        "1965",
+        "1959",
+        "1963",
+        "1971"
+      ],
+      "answer_index": 0,
+      "explanation": "Singapore became independent on 9 August 1965 after separating from Malaysia."
+    }
+  ],
+  "Geography": [
+    {
+      "question": "What is the capital city of Australia?",
+      "options": [
+        "Canberra",
+        "Sydney",
+        "Melbourne",
+        "Perth"
+      ],
+      "answer_index": 0,
+      "explanation": "Canberra was chosen as a compromise between rivals Sydney and Melbourne."
+    },
+    {
+      "question": "Which is the largest ocean on Earth?",
+      "options": [
+        "Pacific Ocean",
+        "Atlantic Ocean",
+        "Indian Ocean",
+        "Arctic Ocean"
+      ],
+      "answer_index": 0,
+      "explanation": "The Pacific is the largest and deepest of Earth's oceans."
+    },
+    {
+      "question": "What is the longest river in Africa?",
+      "options": [
+        "Nile",
+        "Congo",
+        "Niger",
+        "Zambezi"
+      ],
+      "answer_index": 0,
+      "explanation": "The Nile flows over 6,600 km north to the Mediterranean Sea."
+    },
+    {
+      "question": "On which continent is the Sahara Desert?",
+      "options": [
+        "Africa",
+        "Asia",
+        "Australia",
+        "South America"
+      ],
+      "answer_index": 0,
+      "explanation": "The Sahara covers much of North Africa."
+    },
+    {
+      "question": "Mount Everest sits on the border between Nepal and which other country?",
+      "options": [
+        "China",
+        "India",
+        "Bhutan",
+        "Pakistan"
+      ],
+      "answer_index": 0,
+      "explanation": "Everest lies on the border between Nepal and the Tibet region of China."
+    },
+    {
+      "question": "What is the smallest country in the world by area?",
+      "options": [
+        "Vatican City",
+        "Monaco",
+        "San Marino",
+        "Liechtenstein"
+      ],
+      "answer_index": 0,
+      "explanation": "Vatican City covers less than half a square kilometre."
+    },
+    {
+      "question": "Which country has the largest land area?",
+      "options": [
+        "Russia",
+        "Canada",
+        "China",
+        "The United States"
+      ],
+      "answer_index": 0,
+      "explanation": "Russia is the largest country by area, spanning Europe and Asia."
+    },
+    {
+      "question": "What is the capital city of Japan?",
+      "options": [
+        "Tokyo",
+        "Kyoto",
+        "Osaka",
+        "Hiroshima"
+      ],
+      "answer_index": 0,
+      "explanation": "Tokyo has been Japan's capital since 1868; Kyoto was the earlier imperial capital."
+    },
+    {
+      "question": "Which imaginary line divides the Earth into the Northern and Southern Hemispheres?",
+      "options": [
+        "The Equator",
+        "The Tropic of Cancer",
+        "The Prime Meridian",
+        "The Arctic Circle"
+      ],
+      "answer_index": 0,
+      "explanation": "The Equator is 0° latitude. The Prime Meridian divides east from west."
+    },
+    {
+      "question": "Which waterway runs between the Malay Peninsula and the Indonesian island of Sumatra?",
+      "options": [
+        "Strait of Malacca",
+        "Strait of Gibraltar",
+        "Strait of Hormuz",
+        "Bosphorus"
+      ],
+      "answer_index": 0,
+      "explanation": "The Strait of Malacca is one of the world's busiest shipping lanes."
+    }
+  ],
+  "Programming": [
+    {
+      "question": "In Python, which keyword is used to define a function?",
+      "options": [
+        "def",
+        "func",
+        "function",
+        "define"
+      ],
+      "answer_index": 0,
+      "explanation": "Python functions are defined with def, e.g. def greet():"
+    },
+    {
+      "question": "What does HTML stand for?",
+      "options": [
+        "HyperText Markup Language",
+        "HighText Machine Language",
+        "Hyperlink and Text Markup Language",
+        "Home Tool Markup Language"
+      ],
+      "answer_index": 0,
+      "explanation": "HTML is the HyperText Markup Language used to structure web pages."
+    },
+    {
+      "question": "Which data structure follows the last-in, first-out (LIFO) principle?",
+      "options": [
+        "Stack",
+        "Queue",
+        "Linked list",
+        "Hash table"
+      ],
+      "answer_index": 0,
+      "explanation": "In a stack, the last item pushed is the first one popped. A queue is first-in, first-out."
+    },
+    {
+      "question": "In Python, what is the result of 7 // 2?",
+      "options": [
+        "3",
+        "3.5",
+        "4",
+        "1"
+      ],
+      "answer_index": 0,
+      "explanation": "// is floor division, which rounds down to 3. 7 / 2 would give 3.5."
+    },
+    {
+      "question": "What is the time complexity of binary search on a sorted list?",
+      "options": [
+        "O(log n)",
+        "O(n)",
+        "O(n log n)",
+        "O(1)"
+      ],
+      "answer_index": 0,
+      "explanation": "Binary search halves the search space at every step, giving O(log n)."
+    },
+    {
+      "question": "Which HTTP status code means the requested page was not found?",
+      "options": [
+        "404",
+        "200",
+        "500",
+        "403"
+      ],
+      "answer_index": 0,
+      "explanation": "404 means Not Found. 200 is OK, 403 is Forbidden and 500 is a server error."
+    },
+    {
+      "question": "Which of these built-in Python types is immutable?",
+      "options": [
+        "tuple",
+        "list",
+        "dict",
+        "set"
+      ],
+      "answer_index": 0,
+      "explanation": "A tuple can't be changed after it's created; lists, dicts and sets can."
+    },
+    {
+      "question": "What does SQL stand for?",
+      "options": [
+        "Structured Query Language",
+        "Simple Query Language",
+        "Sequential Query Logic",
+        "Standard Question Language"
+      ],
+      "answer_index": 0,
+      "explanation": "SQL, Structured Query Language, is used to work with relational databases."
+    },
+    {
+      "question": "How is the decimal number 5 written in binary?",
+      "options": [
+        "101",
+        "110",
+        "111",
+        "100"
+      ],
+      "answer_index": 0,
+      "explanation": "5 = 4 + 1, so in binary it is 101."
+    },
+    {
+      "question": "Which Git command records staged changes in the repository's history?",
+      "options": [
+        "git commit",
+        "git push",
+        "git add",
+        "git clone"
+      ],
+      "answer_index": 0,
+      "explanation": "git add stages changes, git commit records them, and git push uploads them."
+    }
+  ],
+  "General Knowledge": [
+    {
+      "question": "How many days are there in a leap year?",
+      "options": [
+        "366",
+        "365",
+        "364",
+        "367"
+      ],
+      "answer_index": 0,
+      "explanation": "A leap year adds 29 February, making 366 days."
+    },
+    {
+      "question": "What is the largest planet in our Solar System?",
+      "options": [
+        "Jupiter",
+        "Saturn",
+        "Neptune",
+        "Earth"
+      ],
+      "answer_index": 0,
+      "explanation": "Jupiter is more than twice as massive as all the other planets combined."
+    },
+    {
+      "question": "Which musical instrument usually has 88 keys?",
+      "options": [
+        "Piano",
+        "Guitar",
+        "Violin",
+        "Harp"
+      ],
+      "answer_index": 0,
+      "explanation": "A standard modern piano has 88 keys: 52 white and 36 black."
+    },
+    {
+      "question": "What colour do you get by mixing blue and yellow paint?",
+      "options": [
+        "Green",
+        "Purple",
+        "Orange",
+        "Brown"
+      ],
+      "answer_index": 0,
+      "explanation": "Blue and yellow are primary colours in paint that combine to make green."
+    },
+    {
+      "question": "How many minutes are there in a full day?",
+      "options": [
+        "1,440",
+        "1,240",
+        "1,400",
+        "2,440"
+      ],
+      "answer_index": 0,
+      "explanation": "24 hours × 60 minutes = 1,440 minutes."
+    },
+    {
+      "question": "Which language has the most native speakers in the world?",
+      "options": [
+        "Mandarin Chinese",
+        "Spanish",
+        "English",
+        "Hindi"
+      ],
+      "answer_index": 0,
+      "explanation": "Mandarin Chinese has the most native speakers; English has the most speakers when second-language speakers are included."
+    },
+    {
+      "question": "At what temperature does water freeze on the Fahrenheit scale?",
+      "options": [
+        "32 °F",
+        "0 °F",
+        "100 °F",
+        "212 °F"
+      ],
+      "answer_index": 0,
+      "explanation": "Water freezes at 32 °F (0 °C) and boils at 212 °F (100 °C)."
+    },
+    {
+      "question": "Who painted the Mona Lisa?",
+      "options": [
+        "Leonardo da Vinci",
+        "Michelangelo",
+        "Raphael",
+        "Vincent van Gogh"
+      ],
+      "answer_index": 0,
+      "explanation": "Leonardo da Vinci painted the Mona Lisa in the early 1500s."
+    },
+    {
+      "question": "How many players does each team have on the pitch in a standard football (soccer) match?",
+      "options": [
+        "Eleven",
+        "Nine",
+        "Ten",
+        "Twelve"
+      ],
+      "answer_index": 0,
+      "explanation": "Each side fields 11 players, including the goalkeeper."
+    },
+    {
+      "question": "Which is the tallest animal in the world?",
+      "options": [
+        "Giraffe",
+        "Elephant",
+        "Ostrich",
+        "Camel"
+      ],
+      "answer_index": 0,
+      "explanation": "Adult giraffes can stand over 5 metres tall."
+    }
+  ]
+}
