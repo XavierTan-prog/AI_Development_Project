@@ -155,7 +155,7 @@ def call_model(messages: list[dict], client: Groq, max_completion_tokens: int | 
         options["max_completion_tokens"] = max_completion_tokens
     if REASONING_EFFORT is not None:
         options["reasoning_effort"] = REASONING_EFFORT
-        if REASONING_EFFORT != "none":
+        if REASONING_EFFORT != "none":  # "none" is only accepted by some models, not qwen3.8-27b
             options["reasoning_format"] = "hidden"
     try:
         response = client.chat.completions.create(

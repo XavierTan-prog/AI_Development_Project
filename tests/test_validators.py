@@ -111,3 +111,48 @@ def test_short_answers_are_not_flagged_as_given_away():
 def test_whitespace_is_trimmed():
     quiz = check_first_question(question="   Which gas do plants absorb in this test?   ")
     assert quiz.questions[0].question == "Which gas do plants absorb in this test?"
+
+
+# ---- maths options (real option sets the old check wrongly rejected) -----
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["-1", "1", "-11", "11"],
+        ["4/5", "-4/5", "3/5", "-3/5"],
+        ["p>1", "p>0", "p>2", "p≥1"],
+        ["-6", "5", "-1", "6"],
+        ["x^2", "x2", "2x", "x"],
+        ["3.5", "35", "0.35", "350"],
+        ["O(log n)", "O(n log n)", "O(n)", "O(1)"],
+    ],
+)
+def test_different_maths_options_are_allowed(options):
+    quiz = check_first_question(question="Which value is correct for this maths problem?", options=options)
+    assert quiz.questions[0].options == options
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["x + 1", "x+1", "x-1", "2x"],      # only spaces differ
+        ["−1", "-1", "0", "1"],             # typographic minus vs hyphen
+        ["Oxygen.", "oxygen", "Neon", "Argon"],
+        ["Paris!", "paris", "Rome", "Oslo"],
+    ],
+)
+def test_options_that_only_differ_in_formatting_are_still_duplicates(options):
+    with pytest.raises(QuizValidationError, match="must all be different"):
+        check_first_question(question="Which of these is the right answer here?", options=options)
+
+
+def test_give_away_check_works_for_answers_with_symbols():
+    with pytest.raises(QuizValidationError, match="gives away"):
+        check_first_question(question="Is -4/5 the slope of this line?", options=["-4/5", "4/5", "1", "0"])
+
+
+def test_similar_maths_in_question_is_not_a_give_away():
+    # The answer "-4/5" isn't in the question; "4/5" is, but that's a different value.
+    quiz = check_first_question(question="If a slope is 4/5, what is its negative?", options=["-4/5", "4/5", "5/4", "1"])
+    assert quiz.questions[0].options[0] == "-4/5"

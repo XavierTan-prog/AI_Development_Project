@@ -73,6 +73,11 @@ def test_older_lines_show_as_not_recorded(summary_script):
     assert ("hard", "not recorded", "not recorded") in s["by_settings"]
 
 
+def test_average_output_per_level(summary_script):
+    s = summary_script.summarise(RECORDS, today=date(2026, 12, 17))
+    assert s["avg_output_by_level"] == {"hard": (1700 + 1800 + 300) / 3}
+
+
 def test_printing_the_summary(summary_script, capsys):
     summary_script.print_summary(summary_script.summarise(RECORDS, today=date(2026, 12, 17)))
     out = capsys.readouterr().out
@@ -80,3 +85,4 @@ def test_printing_the_summary(summary_script, capsys):
     assert "1 × tokens per minute (TPM): limit 8,000, on average 2,000 already used and 6,900 requested" in out
     assert "1 × no details recorded" in out
     assert "hard    none          2400" in out
+    assert "hard     1,267  (127% of a minute)  more than a minute's allowance" in out

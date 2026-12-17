@@ -20,12 +20,25 @@ BANNED_OPTIONS = {
 TOPIC_PATTERN = re.compile(r"^[\w\s\-'&+#.,()]+$")
 
 
-def _normalise(text: str) -> str:
-    """Reduce text to a plain, comparable form.
+# Symbols that change what an answer means, so they must survive normalising:
+# "-1" isn't "1", "4/5" isn't "-4/5", "p>1" isn't "p≥1", "x^2" isn't "x2".
+_MEANINGFUL_SYMBOLS = "+-*/^=<>≤≥≠≈%.,()√∞°"
+_DROP = re.compile(rf"[^\w\s{re.escape(_MEANINGFUL_SYMBOLS)}]")  # anything else, e.g. ! ? ' " :
+# An operator with a space on both sides, as in "x + 1". A sign with a space on one side
+# only, as in "Is -4/5", is left alone, so it doesn't get glued to the word before it.
+_SPACED_OPERATOR = re.compile(r"\s+([+\-*/^=<>≤≥≠≈])\s+")
 
-    Lower-cases the text and replaces punctuation and runs of whitespace with
-    single spaces, so "Oxygen!" and "  oxygen" count as the same thing.
-    Used by the duplicate and banned-option checks.
+
+def _normalise(text: str) -> str:
+    """Reduce text to a plain, comparable form, keeping anything that changes its meaning.
+
+    Lower-cases the text, drops punctuation that doesn't change the meaning
+    ("Oxygen!" and "  oxygen" count as the same thing) and removes the spaces
+    around an operator spaced on both sides ("x + 1" and "x+1" count as the same). Minus signs,
+    fractions, comparisons and other maths symbols are kept, so "-1" and "1",
+    or "p>1" and "p≥1", stay different. A full stop or comma at the very end
+    is dropped ("Oxygen." is "oxygen"). Used by the duplicate-option,
+    banned-option, give-away and duplicate-question checks.
 
     Args:
         text: Any string, e.g. a question or an option.
@@ -33,7 +46,10 @@ def _normalise(text: str) -> str:
     Returns:
         The normalised string.
     """
-    return re.sub(r"[\W_]+", " ", text).strip().lower()
+    text = text.lower().replace("\u2212", "-")  # the typographic minus sign "−" is just "-"
+    text = _DROP.sub(" ", text).replace("_", " ")
+    text = _SPACED_OPERATOR.sub(r"\1", text)
+    return " ".join(text.split()).rstrip(".,").strip()
 
 
 class Question(BaseModel):
@@ -89,7 +105,9 @@ class Question(BaseModel):
         """
         answer = _normalise(self.options[self.answer_index])
         # Only check answers long enough to be meaningful (skips "4", "Yes", etc.)
-        if len(answer) >= 4 and re.search(rf"\b{re.escape(answer)}\b", _normalise(self.question)):
+        # (?<!\w) and (?!\w) mean "not inside a longer word or number", and unlike \b
+        # they also work for answers that start or end with a symbol, e.g. "-4/5".
+        if len(answer) >= 4 and re.search(rf"(?<!\w){re.escape(answer)}(?!\w)", _normalise(self.question)):
             raise ValueError("the question text gives away the correct answer")
         return self
 

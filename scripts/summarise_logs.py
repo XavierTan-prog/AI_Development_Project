@@ -77,6 +77,16 @@ def _by_settings(attempts: list[dict]) -> dict:
     return table
 
 
+def _avg_output_by_level(attempts: list[dict]) -> dict:
+    """Average output (completion) tokens per AI attempt, for each level."""
+    outputs = defaultdict(list)
+    for a in attempts:
+        tokens = (a.get("usage") or {}).get("completion_tokens")
+        if tokens:
+            outputs[a["level"]].append(tokens)
+    return {level: sum(t) / len(t) for level, t in outputs.items()}
+
+
 def summarise(records: list[dict], today: date | None = None) -> dict:
     """Work out the headline numbers from the log records.
 
@@ -129,6 +139,7 @@ def summarise(records: list[dict], today: date | None = None) -> dict:
             a["outcome"] == "rate_limited" and not a.get("rate_limit") for a in attempts
         ),
         "by_settings": _by_settings(attempts),
+        "avg_output_by_level": _avg_output_by_level(attempts),
     }
 
 
@@ -162,6 +173,15 @@ def print_summary(s: dict) -> None:
         for level in ("easy", "medium", "hard"):
             if level in s["avg_tokens_by_level"]:
                 print(f"  {level:<7} {s['avg_tokens_by_level'][level]:,.0f}")
+
+    per_minute = GROQ_LIMITS["output_tokens_per_minute"]
+    if s["avg_output_by_level"]:
+        print(f"\nAverage AI output per attempt, against Groq's limit of {per_minute:,} output tokens a minute:")
+        for level in ("easy", "medium", "hard"):
+            if level in s["avg_output_by_level"]:
+                avg = s["avg_output_by_level"][level]
+                note = "  more than a minute's allowance: a retry soon after will be refused" if avg > per_minute else ""
+                print(f"  {level:<7} {avg:>6,.0f}  ({avg / per_minute:.0%} of a minute){note}")
 
     print(f"\nToday ({s['today']}, UTC) against Groq's daily limits:")
     print(f"  requests  {s['requests_today']:>7,} of {GROQ_LIMITS['requests_per_day']:,}")

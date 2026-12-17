@@ -2,8 +2,9 @@ from pathlib import Path
 
 # "guidance" goes into the AI prompt; "description" is shown to players on the level page;
 # "seconds_per_question" is the timer for each question; "max_completion_tokens" caps the
-# length of the AI's reply (Groq may count the cap against the per-minute limit, so keep it
-# close to what a quiz really needs: about 200 tokens a question, plus room to spare).
+# length of the AI's reply, so a rambling reply is cut off instead of running on (a cut-off
+# reply is retried with a request to be shorter). Groq counts the tokens the AI actually
+# writes against your limits, not this cap. A quiz needs about 200 tokens a question.
 LEVELS = {
     "easy": {
         "num_questions": 5, "pass_mark": 0.6, "seconds_per_question": 30, "max_completion_tokens": 1200,
@@ -30,9 +31,12 @@ MAX_RETRY_WAIT = 30     # seconds; if Groq asks us to wait longer than this, giv
 BACKOFF_BASE = 1.0      # seconds; waits grow 1s, 2s, 4s... when Groq gives no wait time
 REQUEST_TIMEOUT = 60    # seconds before a single Groq request counts as failed
 TEMPERATURE = 0.7       # higher = more varied quizzes between rounds, lower = more predictable
-# How much the model "thinks" before answering: "none", "default", "low", "medium" or "high".
-# "none" uses no reasoning tokens. Higher settings may give more accurate answers but use more
-# tokens, so raise the max_completion_tokens above too. Set to None to leave it to Groq.
+# How much the model "thinks" before answering. For qwen/qwen3.8-27b Groq only accepts
+# "low", "medium" or "high" (it rejects "none" with a 400 error); some other models also
+# accept "none" or "default". Higher settings may give more accurate answers but use more
+# output tokens, which count towards your per-minute output limit (see GROQ_LIMITS), so
+# raise the max_completion_tokens above too. "low" added only about 15-35 tokens a quiz in
+# testing. Set to None to leave it to Groq's default.
 REASONING_EFFORT = "low"
 
 # Game effects (the pop, shake and slide-in on answers, the confetti, the timer's smooth colour change).
@@ -41,9 +45,17 @@ REASONING_EFFORT = "low"
 # turning either way, because it shows the game is still working.
 RESPECT_REDUCED_MOTION = False
 
-# Groq's limits for the model (from console.groq.com/docs/rate-limits for qwen/qwen3.8-27b;
-# check console.groq.com/settings/limits for your account). Only used by scripts/summarise_logs.py.
-GROQ_LIMITS = {"requests_per_day": 100, "tokens_per_day": 200_000, "tokens_per_minute": 8_000}
+# Groq's limits for your account and model, shown by scripts/summarise_logs.py. The game
+# itself doesn't use them. output_tokens_per_minute (1,000) is the limit this account
+# actually hits: it was reported in Groq's own 429 messages. The others come from Groq's
+# public table for qwen/qwen3.8-27b and may differ for your account: check them on
+# console.groq.com/settings/limits (hover over TPM to see the "in / out" split).
+GROQ_LIMITS = {
+    "output_tokens_per_minute": 1_000,
+    "tokens_per_minute": 8_000,
+    "requests_per_day": 100,
+    "tokens_per_day": 200_000,
+}
 
 # Fallback question bank (Phase 2): used when the AI can't produce a quiz.
 # Custom topics with no pool of their own use the general pool.
