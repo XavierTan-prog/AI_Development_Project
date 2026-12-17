@@ -15,7 +15,16 @@ from app.quiz_generator import (
     shuffle_options,
 )
 from app.validators import validate_quiz
-from conftest import FakeGroq, connection_error, make_question, quiz_json, status_error, timeout_error
+from app.quiz_generator import SYSTEM_PROMPT
+from conftest import (
+    FakeGroq,
+    connection_error,
+    invalid_json_error,
+    make_question,
+    quiz_json,
+    status_error,
+    timeout_error,
+)
 
 GOOD = quiz_json(5)  # a valid easy quiz
 BAD = quiz_json(5, first=make_question(0, options=["Oxygen", "oxygen", "N2", "He"]))  # fails validation
@@ -160,3 +169,23 @@ def test_bad_input_is_rejected_without_calling_the_ai(topic, level, waits):
     with pytest.raises(ValueError):
         generate_quiz(topic, level, client=client, sleep=waits.sleep)
     assert client.calls == 0
+
+
+# ---- invalid JSON from the model (the 400 seen in real use) --------------
+
+
+def test_invalid_json_is_retried_with_feedback(waits):
+    client = FakeGroq(invalid_json_error(), GOOD)
+    quiz = easy_quiz(client, waits)
+    assert quiz.source == "ai" and client.calls == 2 and waits == []
+    assert "not valid JSON" in client.user_prompt(1) and "LaTeX" in client.user_prompt(1)
+
+
+def test_invalid_json_three_times_falls_back(waits):
+    quiz = easy_quiz(FakeGroq(*[invalid_json_error()] * MAX_ATTEMPTS), waits)
+    assert quiz.source == "fallback" and "not valid JSON" in quiz.fallback_reason
+
+
+def test_prompt_asks_for_plain_text_maths_and_short_explanations():
+    assert "Do not use LaTeX" in SYSTEM_PROMPT
+    assert "Do not show your working" in SYSTEM_PROMPT

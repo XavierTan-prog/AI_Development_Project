@@ -1,0 +1,31 @@
+{# The feedback after a question is answered. Used by quiz.html and returned by /api/answer,
+   so the page looks the same with or without JavaScript. #}
+<ul class="options answered">
+  {% for option in question.options %}
+  {% set i = loop.index0 %}
+  <li class="option{% if i == correct %} is-correct{% if i == chosen %} is-chosen{% endif %}{% elif i == chosen %} is-wrong{% endif %}">
+    <span class="option-letter">{{ "ABCD"[i] }}</span>
+    <span class="option-text">{{ option }}</span>
+    {% if i == correct and i == chosen %}<span class="option-tag">✓ Your answer</span>
+    {% elif i == correct %}<span class="option-tag">✓ Correct answer</span>
+    {% elif i == chosen %}<span class="option-tag">✗ Your answer</span>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+
+<div class="feedback {{ 'feedback-right' if is_right else 'feedback-wrong' }}" role="status">
+  <p class="feedback-title">
+    {% if timed_out %}⏰ Time's up!{% elif is_right %}Correct! 🎉{% else %}Not quite.{% endif %}
+  </p>
+  {% if is_right and streak >= 2 %}
+  <p class="streak">🔥 {{ streak }} in a row!</p>
+  {% endif %}
+  <p>{{ question.explanation }}</p>
+</div>
+
+<form method="post" action="{{ url_for('game.next_question') }}" class="next-form">
+  <input type="hidden" name="question" value="{{ index }}">
+  <button type="submit" class="button primary" id="next-button" autofocus>
+    {{ "See results" if is_last else "Next question" }} →
+  </button>
+</form>

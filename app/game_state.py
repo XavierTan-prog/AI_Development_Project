@@ -14,10 +14,21 @@ import math
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from app.config import GAME_MAX_AGE_SECONDS, LEVELS, MAX_GAMES
+from app.config import GAME_MAX_AGE_SECONDS, LEVELS, MAX_GAMES, TIMER_GRACE_SECONDS
 from app.validators import Question, Quiz
+
+# Recorded as the answer when the player runs out of time.
+NO_ANSWER = -1
+
+
+def format_duration(seconds: float) -> str:
+    """Write a number of seconds the way a person would, e.g. "45s" or "1m 42s"."""
+    seconds = round(seconds)
+    minutes, seconds = divmod(seconds, 60)
+    return f"{minutes}m {seconds}s" if minutes else f"{seconds}s"
 
 
 def needed_to_pass(level: str) -> int:
@@ -47,6 +58,11 @@ class Game:
     `current`, so pressing back, refreshing or double-clicking can't answer
     a question twice or skip one.
 
+    Each question has a time limit (config.py). The clock starts when the
+    question becomes current and is checked here on the server, so pausing
+    the timer in the browser doesn't help: an answer that arrives later than
+    the limit plus TIMER_GRACE_SECONDS is recorded as NO_ANSWER (time's up).
+
     Attributes:
         id: Random, hard-to-guess game ID (also stored in the session cookie).
         quiz: The validated quiz being played.
@@ -56,6 +72,9 @@ class Game:
         current: The index of the question on screen; equals the number of
             questions once the player moves past the last one.
         created_at: When the game started (seconds since the epoch).
+        question_started_at: When the question on screen became current.
+        times: Seconds the player took on each answered question.
+        clock: Function returning the current time; tests pass a fake one.
     """
 
     id: str
@@ -63,7 +82,18 @@ class Game:
     requested_topic: str
     answers: list[int] = field(default_factory=list)
     current: int = 0
-    created_at: float = field(default_factory=time.time)
+    created_at: float | None = None
+    question_started_at: float | None = None
+    times: list[float] = field(default_factory=list)
+    clock: Callable[[], float] = field(default=time.time, repr=False, compare=False)
+
+    def __post_init__(self):
+        """Start the clocks for the game and its first question."""
+        now = self.clock()
+        if self.created_at is None:
+            self.created_at = now
+        if self.question_started_at is None:
+            self.question_started_at = now
 
     @property
     def total(self) -> int:
@@ -91,6 +121,54 @@ class Game:
         return self.current >= self.total
 
     @property
+    def time_limit(self) -> int:
+        """Seconds allowed for each question at this game's level."""
+        return LEVELS[self.quiz.level]["seconds_per_question"]
+
+    @property
+    def seconds_left(self) -> float:
+        """Seconds left on the question on screen (0 once answered or out of time)."""
+        if self.is_finished or self.is_revealed:
+            return 0.0
+        return max(0.0, self.question_started_at + self.time_limit - self.clock())
+
+    @property
+    def is_overdue(self) -> bool:
+        """True if the question on screen is unanswered and its time (plus grace) has run out."""
+        if self.is_finished or self.is_revealed:
+            return False
+        return self.clock() > self.question_started_at + self.time_limit + TIMER_GRACE_SECONDS
+
+    @property
+    def timed_out(self) -> bool:
+        """True if the question on screen was answered by running out of time."""
+        return self.is_revealed and self.answers[self.current] == NO_ANSWER
+
+    @property
+    def streak(self) -> int:
+        """How many questions in a row the player has got right, counting back from the last answer."""
+        count = 0
+        for choice, q in zip(reversed(self.answers), reversed(self.quiz.questions[: len(self.answers)])):
+            if choice != q.answer_index:
+                break
+            count += 1
+        return count
+
+    @property
+    def best_streak(self) -> int:
+        """The longest run of right answers in this game."""
+        best = run = 0
+        for choice, q in zip(self.answers, self.quiz.questions):
+            run = run + 1 if choice == q.answer_index else 0
+            best = max(best, run)
+        return best
+
+    @property
+    def total_time(self) -> float:
+        """Seconds spent answering, added up over every question (not counting time reading feedback)."""
+        return sum(self.times)
+
+    @property
     def score(self) -> int:
         """Number of questions answered correctly so far."""
         return sum(choice == q.answer_index for choice, q in zip(self.answers, self.quiz.questions))
@@ -110,20 +188,42 @@ class Game:
 
         Ignored (returns False) if the form was for a different question,
         the question was already answered, or the choice isn't a valid option.
+        An answer that arrives after the time limit (plus grace) is recorded
+        as NO_ANSWER, whatever was chosen.
 
         Args:
             question_index: The question number the form was for (0-based).
-            choice: The index of the option the player picked.
+            choice: The index of the option the player picked, or NO_ANSWER
+                when the browser's timer ran out.
 
         Returns:
-            True if the answer was recorded.
+            True if an answer was recorded.
         """
         if self.is_finished or question_index != self.current or self.is_revealed:
             return False
-        if not 0 <= choice < len(self.question.options):
+        if choice != NO_ANSWER and not 0 <= choice < len(self.question.options):
             return False
-        self.answers.append(choice)
+        self._record(NO_ANSWER if self.is_overdue else choice)
         return True
+
+    def expire_if_overdue(self) -> bool:
+        """Record "time's up" for the question on screen if its time has run out.
+
+        Called whenever the quiz page loads, so a player who ran out of time
+        without JavaScript (or closed the tab) sees "Time's up!" when they return.
+
+        Returns:
+            True if the question was just marked as out of time.
+        """
+        if not self.is_overdue:
+            return False
+        self._record(NO_ANSWER)
+        return True
+
+    def _record(self, choice: int) -> None:
+        """Save an answer and how long it took (never more than the time limit)."""
+        self.answers.append(choice)
+        self.times.append(min(self.clock() - self.question_started_at, self.time_limit))
 
     def advance(self, question_index: int) -> bool:
         """Move on from an answered question to the next one (or past the last).
@@ -140,6 +240,7 @@ class Game:
         if self.is_finished or question_index != self.current or not self.is_revealed:
             return False
         self.current += 1
+        self.question_started_at = self.clock()  # the next question's timer starts now
         return True
 
     def review(self) -> list[dict]:
@@ -147,7 +248,8 @@ class Game:
         return [
             {
                 "question": q.question,
-                "chosen": q.options[choice],
+                "chosen": None if choice == NO_ANSWER else q.options[choice],
+                "timed_out": choice == NO_ANSWER,
                 "correct": q.options[q.answer_index],
                 "is_right": choice == q.answer_index,
                 "explanation": q.explanation,
@@ -181,7 +283,7 @@ class GameStore:
         with self._lock:
             self._remove_old()
             game = Game(id=secrets.token_urlsafe(16), quiz=quiz, requested_topic=requested_topic,
-                        created_at=self.clock())
+                        clock=self.clock)
             self._games[game.id] = game
             while len(self._games) > self.max_games:  # drop the oldest
                 oldest = min(self._games.values(), key=lambda g: g.created_at)

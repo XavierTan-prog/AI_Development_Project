@@ -1,19 +1,20 @@
 from pathlib import Path
 
-# "guidance" goes into the AI prompt; "description" is shown to players on the level page.
+# "guidance" goes into the AI prompt; "description" is shown to players on the level page;
+# "seconds_per_question" is the timer for each question.
 LEVELS = {
     "easy": {
-        "num_questions": 5, "pass_mark": 0.6,
+        "num_questions": 5, "pass_mark": 0.6, "seconds_per_question": 30,
         "guidance": "basic recall of well-known facts",
         "description": "A warm-up on the basics",
     },
     "medium": {
-        "num_questions": 8, "pass_mark": 0.7,
+        "num_questions": 8, "pass_mark": 0.7, "seconds_per_question": 25,
         "guidance": "understanding and simple application",
         "description": "You'll need to understand it, not just remember it",
     },
     "hard": {
-        "num_questions": 10, "pass_mark": 0.8,
+        "num_questions": 10, "pass_mark": 0.8, "seconds_per_question": 20,
         "guidance": "multi-step reasoning with plausible distractors",
         "description": "Tricky questions with convincing wrong answers",
     },
@@ -40,3 +41,4 @@ LOG_REPLY_CHARS = 2000  # how much of a rejected AI reply to keep in the log
 # Games in progress (Phase 3): kept in memory on the server.
 GAME_MAX_AGE_SECONDS = 2 * 60 * 60  # unfinished games are removed after 2 hours
 MAX_GAMES = 500                     # the oldest games are removed beyond this many
+TIMER_GRACE_SECONDS = 2             # extra time allowed for a slow connection before an answer counts as late

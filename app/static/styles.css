@@ -323,6 +323,66 @@ button.option:hover { transform: translateY(-2px); border-color: var(--brand); }
 .review-wrong { border-left-color: var(--hard); }
 .review-explanation { color: var(--muted); font-size: 0.95rem; }
 
+/* ---- timer (Phase 4) ---- */
+
+.timer { display: flex; align-items: center; gap: 12px; margin: -10px 0 18px; }
+.timer[hidden] { display: none; }
+.timer-track { flex: 1; height: 8px; background: var(--line); border-radius: 999px; overflow: hidden; }
+.timer-fill { height: 100%; background: var(--brand); border-radius: 999px; transition: background-color 0.3s; }
+.timer-text { flex: none; min-width: 52px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--brand); }
+.timer-warn .timer-fill { background: var(--medium); }
+.timer-warn .timer-text { color: #a96b00; }
+.timer-danger .timer-fill { background: var(--hard); }
+.timer-danger .timer-text { color: var(--hard); }
+
+/* ---- answer animations, streak, keyboard hint ---- */
+
+.is-sending .option { pointer-events: none; }
+.option.is-correct.is-chosen { animation: pop 0.35s ease-out; }
+.option.is-wrong { animation: shake 0.4s ease-in-out; }
+@keyframes pop { 50% { transform: scale(1.03); } }
+@keyframes shake {
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+.feedback { animation: slide-in 0.3s ease-out; }
+@keyframes slide-in { from { opacity: 0; transform: translateY(8px); } }
+
+.streak { font-weight: 800; color: #c2410c; margin-bottom: 4px !important; }
+.key-hint { text-align: center; color: var(--muted); font-size: 0.8rem; margin-top: 4px; }
+@media (hover: none) { .key-hint { display: none; } } /* no keyboard on most touch screens */
+
+/* ---- results: stats and confetti ---- */
+
+.result-stats { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); margin: 0 0 6px; }
+
+.confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 10; }
+.confetti span {
+  position: absolute;
+  top: -20px;
+  left: var(--x);
+  width: 10px;
+  height: 16px;
+  background: var(--colour);
+  border-radius: 2px;
+  opacity: 0;
+  transform: rotate(var(--spin));
+  animation: confetti-fall 2.6s ease-in var(--delay) forwards;
+}
+@keyframes confetti-fall {
+  0% { opacity: 1; transform: translateY(0) rotate(var(--spin)); }
+  100% { opacity: 0; transform: translateY(105vh) rotate(calc(var(--spin) + 540deg)); }
+}
+
+/* Players who ask their system for less motion (e.g. Windows "Animation effects"
+   turned off) get no decorative animations. The loading spinner keeps turning,
+   more slowly, because it tells the player the game is still working. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .spinner { animation: spin 1.6s linear infinite !important; }
+  .confetti { display: none; }
+}
+
 @media (max-width: 480px) {
   h1 { font-size: 1.5rem; }
   .steps { gap: 2px; }

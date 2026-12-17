@@ -4,7 +4,7 @@ import groq
 from app.attempt_log import read_log
 from app.config import LOG_REPLY_CHARS
 from app.quiz_generator import generate_quiz
-from conftest import FakeGroq, make_question, quiz_json, status_error
+from conftest import FakeGroq, invalid_json_error, make_question, quiz_json, status_error
 
 GOOD = quiz_json(5)
 BAD = quiz_json(5, first=make_question(0, answer_index=7))
@@ -70,3 +70,10 @@ def test_unwritable_log_does_not_stop_the_game(waits, monkeypatch, tmp_path):
 
     monkeypatch.setattr(attempt_log, "LOG_FILE", tmp_path)  # a folder, so writing fails
     assert run(FakeGroq(GOOD), waits).source == "ai"
+
+
+def test_invalid_json_logs_what_the_model_wrote(waits):
+    run(FakeGroq(invalid_json_error('{"questions": [{"question": "\\\\frac'), GOOD), waits)
+    failed = read_log()[0]
+    assert failed["outcome"] == "validation_error" and "not valid JSON" in failed["error"]
+    assert failed["reply"].startswith('{"questions"')

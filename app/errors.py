@@ -18,7 +18,16 @@ from app.config import BACKOFF_BASE, MAX_RETRY_WAIT, REQUEST_TIMEOUT
 
 class QuizValidationError(ValueError):
     """Raised when the AI's output can't be used. The message is readable enough
-    to send back to the model when retrying."""
+    to send back to the model when retrying.
+
+    Attributes:
+        reply: What the model wrote, when it isn't available any other way
+            (e.g. Groq rejected it before we received it), for the attempt log.
+    """
+
+    def __init__(self, message: str, reply: str | None = None):
+        super().__init__(message)
+        self.reply = reply
 
 
 class QuizGenerationError(Exception):
@@ -42,10 +51,34 @@ class TemporaryAPIError(QuizGenerationError):
         self.retry_after = retry_after
 
 
-def translate_groq_error(err: groq.APIError, model: str) -> QuizGenerationError:
+# The message sent back to the model when Groq's JSON mode rejects its reply.
+INVALID_JSON_FEEDBACK = (
+    "Your reply was not valid JSON. Write maths in plain text (e.g. x^2, sqrt(x), pi) "
+    "without LaTeX or backslashes, and keep each explanation to one or two short sentences."
+)
+
+
+def _error_details(err: groq.APIStatusError) -> dict:
+    """The "error" object from Groq's error response, e.g. {"code": ..., "failed_generation": ...}.
+
+    Returns an empty dict if the response didn't include one.
+    """
+    body = err.body
+    if isinstance(body, dict) and isinstance(body.get("error"), dict):
+        body = body["error"]
+    return body if isinstance(body, dict) else {}
+
+
+def translate_groq_error(err: groq.APIError, model: str) -> QuizGenerationError | QuizValidationError:
     """Turn an error from the Groq SDK into one of the game's own errors.
 
-    Errors are sorted into two kinds:
+    One 400 error is special: "json_validate_failed" means JSON mode was on
+    but the model wrote something that isn't valid JSON (in practice: LaTeX
+    maths with backslashes, or a reply so long it was cut off). That's a bad
+    quiz, not a bad request, so it becomes a QuizValidationError: the game
+    retries and tells the model what to fix, just as for any invalid quiz.
+
+    Other errors are sorted into two kinds:
       - Temporary (rate limit, timeout, network, Groq server error): returned
         as TemporaryAPIError, so generate_quiz() waits and retries.
       - Permanent (bad API key, unknown model, no permission, bad request,
@@ -63,6 +96,8 @@ def translate_groq_error(err: groq.APIError, model: str) -> QuizGenerationError:
         The error to raise in its place (use "raise ... from err" to keep
         the original for debugging).
     """
+    if isinstance(err, groq.BadRequestError) and _error_details(err).get("code") == "json_validate_failed":
+        return QuizValidationError(INVALID_JSON_FEEDBACK, reply=_error_details(err).get("failed_generation"))
     if isinstance(err, groq.RateLimitError):
         return TemporaryAPIError("Groq rate limit reached (429).", "rate_limited", retry_after=retry_after_seconds(err))
     if isinstance(err, groq.APITimeoutError):

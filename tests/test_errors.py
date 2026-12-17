@@ -11,7 +11,8 @@ from app.errors import (
     seconds_to_wait,
     translate_groq_error,
 )
-from conftest import connection_error, status_error, timeout_error
+from app.errors import QuizValidationError
+from conftest import connection_error, invalid_json_error, status_error, timeout_error
 
 # ---- translate_groq_error ------------------------------------------------
 
@@ -97,3 +98,20 @@ def test_too_long_a_wait_gives_up():
     err = TemporaryAPIError("429", "rate_limited", retry_after=MAX_RETRY_WAIT + 1)
     with pytest.raises(QuizGenerationError, match="daily limit"):
         seconds_to_wait(err, attempt=1)
+
+
+# ---- invalid JSON from the model (400 json_validate_failed) --------------
+
+
+@pytest.mark.parametrize("wrapped", [True, False])
+def test_invalid_json_becomes_a_validation_error(wrapped):
+    result = translate_groq_error(invalid_json_error("half a quiz", wrapped=wrapped), "m")
+    assert isinstance(result, QuizValidationError)  # so the game retries with feedback
+    assert "not valid JSON" in str(result) and "LaTeX" in str(result)
+    assert result.reply == "half a quiz"
+
+
+def test_other_400s_are_still_permanent():
+    body = {"error": {"code": "invalid_value", "message": "bad"}}
+    result = translate_groq_error(status_error(groq.BadRequestError, 400, "bad", body=body), "m")
+    assert isinstance(result, QuizGenerationError) and not isinstance(result, TemporaryAPIError)

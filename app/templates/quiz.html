@@ -6,7 +6,7 @@
   <span>{{ game.quiz.topic }} · {{ level_name }}</span>
   <span>Question {{ number }} of {{ total }}</span>
 </div>
-<div class="progress" role="progressbar" aria-label="Quiz progress"
+<div class="progress" id="progress" role="progressbar" aria-label="Quiz progress"
      aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress }}">
   <div class="progress-fill" style="width: {{ progress }}%"></div>
 </div>
@@ -19,47 +19,35 @@
 </p>
 {% endif %}
 
-<h1 class="question">{{ question.question }}</h1>
-
-{% if not revealed %}
-{# Before answering: the options are buttons and the page doesn't contain the answer. #}
-<form method="post" action="{{ url_for('game.answer') }}" class="options">
-  <input type="hidden" name="question" value="{{ index }}">
-  {% for option in question.options %}
-  <button type="submit" name="choice" value="{{ loop.index0 }}" class="option">
-    <span class="option-letter">{{ "ABCD"[loop.index0] }}</span>
-    <span class="option-text">{{ option }}</span>
-  </button>
-  {% endfor %}
-</form>
-
-{% else %}
-{# After answering: show which was right, which they picked, and why. #}
-<ul class="options answered">
-  {% for option in question.options %}
-  {% set i = loop.index0 %}
-  <li class="option{% if i == correct %} is-correct{% elif i == chosen %} is-wrong{% endif %}">
-    <span class="option-letter">{{ "ABCD"[i] }}</span>
-    <span class="option-text">{{ option }}</span>
-    {% if i == correct and i == chosen %}<span class="option-tag">✓ Your answer</span>
-    {% elif i == correct %}<span class="option-tag">✓ Correct answer</span>
-    {% elif i == chosen %}<span class="option-tag">✗ Your answer</span>{% endif %}
-  </li>
-  {% endfor %}
-</ul>
-
-<div class="feedback {{ 'feedback-right' if is_right else 'feedback-wrong' }}" role="status">
-  <p class="feedback-title">{{ "Correct! 🎉" if is_right else "Not quite." }}</p>
-  <p>{{ question.explanation }}</p>
+{# The timer. quiz.js counts it down; the server enforces the limit either way. #}
+<div class="timer" id="timer" data-seconds-left="{{ seconds_left }}" data-time-limit="{{ time_limit }}"
+     {% if revealed %}hidden{% endif %}>
+  <div class="timer-track"><div class="timer-fill" style="width: {{ (100 * seconds_left / time_limit)|round }}%"></div></div>
+  <span class="timer-text">⏱ <span id="timer-seconds">{{ seconds_left|round(0, 'ceil')|int }}</span>s</span>
 </div>
 
-<form method="post" action="{{ url_for('game.next_question') }}" class="next-form">
-  <input type="hidden" name="question" value="{{ index }}">
-  <button type="submit" class="button primary" autofocus>
-    {{ "See results" if is_last else "Next question" }} →
-  </button>
-</form>
-{% endif %}
+<h1 class="question">{{ question.question }}</h1>
 
-<p class="score-line">Score so far: {{ game.score }} of {{ game.answers|length }}</p>
+<div id="question-area">
+  {% if not revealed %}
+  {# Before answering: the options are buttons and the page doesn't contain the answer. #}
+  <form method="post" action="{{ url_for('game.answer') }}" class="options" id="answer-form"
+        data-api="{{ url_for('game.api_answer') }}">
+    <input type="hidden" name="question" value="{{ index }}">
+    {% for option in question.options %}
+    <button type="submit" name="choice" value="{{ loop.index0 }}" class="option">
+      <span class="option-letter">{{ "ABCD"[loop.index0] }}</span>
+      <span class="option-text">{{ option }}</span>
+    </button>
+    {% endfor %}
+  </form>
+  {% else %}
+  {% include "_answered.html" %}
+  {% endif %}
+</div>
+
+<p class="score-line">Score so far: <span id="score">{{ game.score }}</span> of <span id="answered">{{ game.answers|length }}</span></p>
+<p class="key-hint">Tip: press 1–4 or A–D to answer, and Enter for the next question.</p>
+
+<script src="{{ url_for('static', filename='quiz.js') }}"></script>
 {% endblock %}

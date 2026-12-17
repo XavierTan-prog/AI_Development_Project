@@ -3,6 +3,9 @@
 Flow:  /  (topic)  ->  /level  ->  /quiz (one question at a time)  ->  /results
 
 Choosing a level generates the quiz and starts a game (see game_state.py).
+On the quiz page, static/quiz.js sends answers to /api/answer and shows the
+feedback without reloading the page. Without JavaScript the same page works
+with ordinary forms (/quiz/answer), so the game never depends on the script.
 
 The player's choices are kept in Flask's session, a cookie that Flask signs
 with SECRET_KEY so the player can't tamper with it. Every form is a POST that
@@ -12,16 +15,22 @@ even when the player goes back to change a choice.
 """
 import logging
 
-from flask import Blueprint, redirect, render_template, request, session, url_for
+from flask import Blueprint, jsonify, redirect, render_template, request, session, url_for
 
 from app.config import LEVELS, MAX_TOPIC_LENGTH, PRESET_TOPICS
 from app.errors import QuizGenerationError
-from app.game_state import Game, games, needed_to_pass
+from app.game_state import NO_ANSWER, Game, format_duration, games, needed_to_pass
 from app.quiz_generator import generate_quiz
 from app.validators import clean_topic
 
 bp = Blueprint("game", __name__)
 logger = logging.getLogger(__name__)
+
+
+@bp.app_template_filter("duration")
+def duration_filter(seconds: float) -> str:
+    """Lets templates write {{ seconds|duration }} to show e.g. "1m 42s"."""
+    return format_duration(seconds)
 
 
 def _render_topic_page(error: str | None = None, typed: str = "", status: int = 200):
@@ -176,38 +185,59 @@ def _form_int(name: str) -> int | None:
         return None
 
 
+def _progress(game: Game) -> int:
+    """Percentage of the quiz done, counting the question on screen once it's answered."""
+    return round(100 * (game.current + (1 if game.is_revealed else 0)) / game.total)
+
+
+def _feedback_context(game: Game) -> dict:
+    """Everything _answered.html needs to show the feedback for the question on screen."""
+    q = game.question
+    chosen = game.answers[game.current]
+    return {
+        "question": q,
+        "index": game.current,
+        "chosen": None if chosen == NO_ANSWER else chosen,
+        "correct": q.answer_index,
+        "is_right": chosen == q.answer_index,
+        "timed_out": chosen == NO_ANSWER,
+        "streak": game.streak,
+        "is_last": game.current == game.total - 1,
+    }
+
+
 @bp.get("/quiz")
 def quiz():
-    """Show the current question, or its feedback once it's been answered.
+    """Show the current question with its timer, or its feedback once it's been answered.
 
     The correct answer is only sent to the browser after the player has
-    answered, so it can't be found in the page source beforehand.
+    answered, so it can't be found in the page source beforehand. If the
+    question's time ran out while the player was away, it's marked as
+    "time's up" first.
     """
     game = _current_game()
     if game is None:
         return _game_ended()
     if game.is_finished:
         return redirect(url_for("game.results"))
+    game.expire_if_overdue()
 
-    q = game.question
-    revealed = game.is_revealed
-    chosen = game.answers[game.current] if revealed else None
-    return render_template(
-        "quiz.html",
-        step=3,
-        game=game,
-        question=q,
-        index=game.current,
-        number=game.current + 1,
-        total=game.total,
-        progress=round(100 * (game.current + (1 if revealed else 0)) / game.total),
-        revealed=revealed,
-        chosen=chosen,
-        correct=q.answer_index if revealed else None,
-        is_right=revealed and chosen == q.answer_index,
-        is_last=game.current == game.total - 1,
-        level_name=game.quiz.level.capitalize(),
-    )
+    context = {
+        "step": 3,
+        "game": game,
+        "question": game.question,
+        "index": game.current,
+        "number": game.current + 1,
+        "total": game.total,
+        "progress": _progress(game),
+        "revealed": game.is_revealed,
+        "level_name": game.quiz.level.capitalize(),
+        "time_limit": game.time_limit,
+        "seconds_left": game.seconds_left,
+    }
+    if game.is_revealed:
+        context.update(_feedback_context(game))
+    return render_template("quiz.html", **context)
 
 
 @bp.post("/quiz/answer")
@@ -225,6 +255,45 @@ def answer():
     if question_index is not None and choice is not None:
         game.answer(question_index, choice)
     return redirect(url_for("game.quiz"))
+
+
+@bp.post("/api/answer")
+def api_answer():
+    """The JavaScript version of answering: takes JSON, returns the feedback.
+
+    Expects {"question": <number>, "choice": <option index, or -1 when the
+    timer ran out>}. Returns the feedback as ready-made HTML (from the same
+    _answered.html the normal page uses) plus the new score and progress.
+    The same checks as the form version apply: a stale or repeated answer
+    isn't recorded.
+
+    Responses:
+        200 with the feedback; 400 for malformed data; 404 if the game has
+        ended; 409 if the answer was for a question that isn't on screen.
+        Error responses include a "redirect" address for the page to go to.
+    """
+    game = _current_game()
+    if game is None:
+        return jsonify(error="This game has ended.", redirect=url_for("game.topic")), 404
+
+    data = request.get_json(silent=True) or {}
+    question_index, choice = data.get("question"), data.get("choice")
+    if type(question_index) is not int or type(choice) is not int:  # rejects True/False too
+        return jsonify(error="Send whole numbers for question and choice.", redirect=url_for("game.quiz")), 400
+
+    game.expire_if_overdue()
+    recorded = game.answer(question_index, choice)
+    # A repeat (e.g. a double-click) or a time-out just now still gets the feedback.
+    already_shown = game.is_revealed and question_index == game.current and not game.is_finished
+    if not (recorded or already_shown):
+        return jsonify(error="That question isn't on screen any more.", redirect=url_for("game.quiz")), 409
+
+    return jsonify(
+        html=render_template("_answered.html", **_feedback_context(game)),
+        score=game.score,
+        answered=len(game.answers),
+        progress=_progress(game),
+    )
 
 
 @bp.post("/quiz/next")
@@ -263,6 +332,8 @@ def results():
         won=game.won,
         review=game.review(),
         level_name=game.quiz.level.capitalize(),
+        total_time=game.total_time,
+        best_streak=game.best_streak,
     )
 
 

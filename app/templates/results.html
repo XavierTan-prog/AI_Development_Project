@@ -2,10 +2,24 @@
 {% block title %}{{ "You win!" if won else "Results" }}{% endblock %}
 
 {% block content %}
+{% if won %}
+{# Confetti: 36 pieces placed and timed by CSS variables, so no JavaScript is needed. #}
+<div class="confetti" aria-hidden="true">
+  {% set colours = ["#6c3ce0", "#ff5c8a", "#1f9d6a", "#d98a00", "#3b82f6"] %}
+  {% for i in range(36) %}
+  <span style="--x: {{ (i * 37) % 100 }}%; --delay: {{ ((i * 7) % 20) / 10 }}s; --spin: {{ (i * 53) % 360 }}deg; --colour: {{ colours[i % 5] }}"></span>
+  {% endfor %}
+</div>
+{% endif %}
+
 <section class="result-banner {{ 'result-win' if won else 'result-lose' }}">
   <p class="result-emoji" aria-hidden="true">{{ "🏆" if won else "💪" }}</p>
   <h1>{{ "You win!" if won else "Not this time" }}</h1>
   <p class="result-score"><strong>{{ score }}</strong> of {{ total }} correct ({{ percent }}%)</p>
+  <p class="result-stats">
+    <span>⏱ Answered in {{ total_time|duration }}</span>
+    {% if best_streak >= 2 %}<span>🔥 Best streak: {{ best_streak }} in a row</span>{% endif %}
+  </p>
   <p class="lead">
     {{ game.quiz.topic }} · {{ level_name }}. You needed {{ needed }} to win.
     {% if not won %}{{ "So close, have another go!" if score == needed - 1 else "Have another go!" }}{% endif %}
@@ -29,7 +43,11 @@
   {% for item in review %}
   <li class="review-item {{ 'review-right' if item.is_right else 'review-wrong' }}">
     <p class="review-question">{{ item.question }}</p>
+    {% if item.timed_out %}
+    <p>Your answer: <strong>none, time ran out</strong> ⏰</p>
+    {% else %}
     <p>Your answer: <strong>{{ item.chosen }}</strong> {{ "✓" if item.is_right else "✗" }}</p>
+    {% endif %}
     {% if not item.is_right %}
     <p>Correct answer: <strong>{{ item.correct }}</strong></p>
     {% endif %}

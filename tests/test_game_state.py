@@ -1,12 +1,23 @@
 """Tests for app/game_state.py: scoring, moving through a game, and the game store."""
 import pytest
 
-from app.game_state import Game, GameStore, needed_to_pass
+from app.config import TIMER_GRACE_SECONDS
+from app.game_state import NO_ANSWER, Game, GameStore, format_duration, needed_to_pass
 from conftest import make_quiz
 
 
-def new_game(level="easy") -> Game:
-    return Game(id="g1", quiz=make_quiz(level), requested_topic="Volcanoes")
+class Clock:
+    """A fake clock the tests can move forward."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def new_game(level="easy", clock=None) -> Game:
+    return Game(id="g1", quiz=make_quiz(level), requested_topic="Volcanoes", clock=clock or Clock())
 
 
 def play(game: Game, choices: list[int]) -> None:
@@ -67,7 +78,7 @@ def test_cannot_answer_another_question():
     assert game.answers == [0]
 
 
-@pytest.mark.parametrize("choice", [-1, 4, 99])
+@pytest.mark.parametrize("choice", [-2, 4, 99])  # -1 is NO_ANSWER, which is allowed
 def test_invalid_choice_is_ignored(choice):
     game = new_game()
     assert not game.answer(0, choice)
@@ -104,16 +115,6 @@ def test_review_lists_every_answer():
 
 
 # ---- the store -----------------------------------------------------------
-
-
-class Clock:
-    """A fake clock the tests can move forward."""
-
-    def __init__(self):
-        self.now = 1000.0
-
-    def __call__(self):
-        return self.now
 
 
 def test_create_and_get():
@@ -166,3 +167,121 @@ def test_delete():
     store.delete(game.id)
     store.delete("not-there")
     assert store.get(game.id) is None
+
+
+# ---- the timer -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("level, seconds", [("easy", 30), ("medium", 25), ("hard", 20)])
+def test_time_limit_per_level(level, seconds):
+    assert new_game(level).time_limit == seconds
+
+
+def test_seconds_left_counts_down():
+    clock = Clock()
+    game = new_game(clock=clock)
+    assert game.seconds_left == 30
+    clock.now += 12
+    assert game.seconds_left == 18
+    clock.now += 100
+    assert game.seconds_left == 0
+
+
+def test_answer_in_time_counts():
+    clock = Clock()
+    game = new_game(clock=clock)
+    clock.now += 29
+    game.answer(0, 0)
+    assert game.answers == [0] and game.score == 1
+
+
+def test_answer_within_grace_still_counts():
+    clock = Clock()
+    game = new_game(clock=clock)
+    clock.now += 30 + TIMER_GRACE_SECONDS - 0.5  # slow connection
+    game.answer(0, 0)
+    assert game.answers == [0]
+
+
+def test_late_answer_counts_as_no_answer():
+    clock = Clock()
+    game = new_game(clock=clock)
+    clock.now += 30 + TIMER_GRACE_SECONDS + 1
+    assert game.answer(0, 0)  # the right answer, but too late
+    assert game.answers == [NO_ANSWER] and game.score == 0 and game.timed_out
+
+
+def test_browser_timer_can_send_no_answer():
+    game = new_game()
+    assert game.answer(0, NO_ANSWER)
+    assert game.timed_out and game.score == 0
+
+
+def test_expire_if_overdue():
+    clock = Clock()
+    game = new_game(clock=clock)
+    assert not game.expire_if_overdue()
+    clock.now += 60
+    assert game.expire_if_overdue()
+    assert game.answers == [NO_ANSWER] and game.is_revealed
+    assert not game.expire_if_overdue()  # only once
+
+
+def test_next_question_gets_a_fresh_timer():
+    clock = Clock()
+    game = new_game(clock=clock)
+    clock.now += 25
+    game.answer(0, 0)
+    clock.now += 60  # reading the feedback doesn't use up the next question's time
+    game.advance(0)
+    assert game.seconds_left == 30
+    clock.now += 10
+    game.answer(1, 0)
+    assert game.answers == [0, 0]
+
+
+def test_time_taken_is_recorded_and_capped():
+    clock = Clock()
+    game = new_game(clock=clock)
+    clock.now += 7
+    game.answer(0, 0)
+    game.advance(0)
+    clock.now += 500  # e.g. left the tab open
+    game.expire_if_overdue()
+    assert game.times == [7, 30] and game.total_time == 37
+
+
+def test_review_shows_timeouts():
+    clock = Clock()
+    game = new_game(clock=clock)
+    clock.now += 99
+    game.expire_if_overdue()
+    item = game.review()[0]
+    assert item["timed_out"] and item["chosen"] is None and not item["is_right"]
+
+
+# ---- streaks and durations -----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "choices, streak, best",
+    [
+        ([], 0, 0),
+        ([0], 1, 1),
+        ([0, 0, 1], 0, 2),
+        ([0, 1, 0, 0], 2, 2),
+        ([0, 0, 0, 1, 0], 1, 3),
+        ([0, 0, NO_ANSWER, 0], 1, 2),
+    ],
+)
+def test_streaks(choices, streak, best):
+    game = new_game()
+    for i, choice in enumerate(choices):
+        game.answer(i, choice)
+        game.advance(i)
+    assert game.streak == streak and game.best_streak == best
+
+
+@pytest.mark.parametrize("seconds, text", [(0, "0s"), (45.4, "45s"), (60, "1m 0s"), (102, "1m 42s"), (725, "12m 5s")])
+def test_format_duration(seconds, text):
+    assert format_duration(seconds) == text

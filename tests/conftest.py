@@ -35,10 +35,21 @@ def quiz_json(n: int, first: dict | None = None) -> str:
     return json.dumps({"questions": questions})
 
 
-def status_error(cls, status: int, message: str = "error", headers: dict | None = None):
+def status_error(cls, status: int, message: str = "error", headers: dict | None = None, body=None):
     """Build a real Groq SDK error, e.g. status_error(groq.RateLimitError, 429)."""
     response = httpx.Response(status, headers=headers or {}, request=REQUEST)
-    return cls(message, response=response, body=None)
+    return cls(message, response=response, body=body)
+
+
+def invalid_json_error(failed_generation: str = '{"questions": [{"question": "\\lim', wrapped: bool = True):
+    """The 400 Groq returns when JSON mode is on but the model's reply isn't valid JSON."""
+    details = {
+        "message": "Failed to generate JSON. Please adjust your prompt.",
+        "type": "invalid_request_error",
+        "code": "json_validate_failed",
+        "failed_generation": failed_generation,
+    }
+    return status_error(groq.BadRequestError, 400, "Error code: 400", body={"error": details} if wrapped else details)
 
 
 def connection_error():

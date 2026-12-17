@@ -5,7 +5,7 @@ Generation is faked (see conftest.py): the correct answer is always option 0.
 import pytest
 
 from app.errors import QuizGenerationError
-from app.game_state import games
+from app.game_state import NO_ANSWER, games
 
 
 def start(client, level="easy", topic="Volcanoes"):
@@ -78,7 +78,7 @@ def test_next_moves_on(client):
     next_question(client, 0)
     html = page(client)
     assert "Question 2 of 5" in html and "experiment number 1" in html
-    assert "Score so far: 1 of 1" in html
+    assert '<span id="score">1</span> of <span id="answered">1</span>' in html
 
 
 def test_last_question_says_see_results(client):
@@ -230,3 +230,144 @@ def test_generation_failure_shows_friendly_page(client, fake_generator):
 def test_unknown_page(client):
     response = client.get("/no-such-page")
     assert response.status_code == 404 and "Page not found" in response.get_data(as_text=True)
+
+
+# ---- Phase 4: timer ------------------------------------------------------
+
+
+def run_clock_forward(client, monkeypatch, seconds):
+    """Make the current game think `seconds` have passed."""
+    game = current_game(client)
+    future = game.clock() + seconds
+    monkeypatch.setattr(game, "clock", lambda: future)
+
+
+def test_quiz_page_has_the_timer_and_script(client):
+    start(client)
+    html = page(client)
+    assert 'data-time-limit="30"' in html and 'id="timer-seconds">30<' in html
+    assert "quiz.js" in html and "press 1–4 or A–D" in html
+
+
+def test_timer_is_hidden_after_answering(client):
+    start(client)
+    answer(client, 0, 0)
+    assert 'id="timer" data-seconds-left="0.0" data-time-limit="30"\n     hidden' in page(client)
+
+
+def test_running_out_of_time_shows_times_up(client, monkeypatch):
+    start(client)
+    run_clock_forward(client, monkeypatch, 60)
+    html = page(client)  # e.g. the player comes back after the time ran out
+    assert "⏰ Time's up!" in html and "✓ Correct answer" in html
+    assert current_game(client).answers == [NO_ANSWER]
+
+
+def test_late_form_answer_is_times_up(client, monkeypatch):
+    start(client)
+    run_clock_forward(client, monkeypatch, 60)
+    answer(client, 0, 0)  # right answer, too late
+    assert current_game(client).answers == [NO_ANSWER]
+    assert "Time's up!" in page(client)
+
+
+def test_results_show_time_and_timeouts(client, monkeypatch):
+    start(client)
+    play(client, [0, 0, 0, 0])
+    run_clock_forward(client, monkeypatch, 60)
+    page(client)  # question 5 runs out of time
+    next_question(client, 4)
+    html = page(client, "/results")
+    assert "⏱ Answered in" in html and "none, time ran out" in html
+    assert "🔥 Best streak: 4 in a row" in html
+
+
+# ---- Phase 4: streaks and confetti ---------------------------------------
+
+
+def test_streak_shown_after_two_right(client):
+    start(client)
+    answer(client, 0, 0)
+    assert "in a row" not in page(client)
+    next_question(client, 0)
+    answer(client, 1, 0)
+    assert "🔥 2 in a row!" in page(client)
+
+
+def test_confetti_only_when_winning(client):
+    start(client)
+    play(client, [0] * 5)
+    assert 'class="confetti"' in page(client, "/results")
+    client.post("/play-again")
+    play(client, [1] * 5)
+    assert 'class="confetti"' not in page(client, "/results")
+
+
+# ---- Phase 4: answering without reloading (/api/answer) ------------------
+
+
+def api_answer(client, question, choice):
+    return client.post("/api/answer", json={"question": question, "choice": choice})
+
+
+def test_api_answer_returns_feedback(client):
+    start(client)
+    response = api_answer(client, 0, 0)
+    data = response.get_json()
+    assert response.status_code == 200
+    assert "Correct! 🎉" in data["html"] and "Next question" in data["html"]
+    assert data["score"] == 1 and data["answered"] == 1 and data["progress"] == 20
+    assert current_game(client).answers == [0]
+
+
+def test_api_wrong_answer(client):
+    start(client)
+    data = api_answer(client, 0, 3).get_json()
+    assert "Not quite." in data["html"] and "✓ Correct answer" in data["html"] and data["score"] == 0
+
+
+def test_api_and_form_give_the_same_feedback(client):
+    start(client)
+    html = api_answer(client, 0, 2).get_json()["html"]
+    assert html.strip() in page(client)
+
+
+def test_api_timer_ran_out(client):
+    start(client)
+    data = api_answer(client, 0, NO_ANSWER).get_json()
+    assert "Time's up!" in data["html"]
+
+
+def test_api_double_click_returns_feedback_again(client):
+    start(client)
+    api_answer(client, 0, 1)
+    response = api_answer(client, 0, 0)  # second click, trying to change the answer
+    assert response.status_code == 200 and "Not quite." in response.get_json()["html"]
+    assert current_game(client).answers == [1]
+
+
+def test_api_stale_question(client):
+    start(client)
+    play(client, [0])
+    response = api_answer(client, 0, 0)
+    assert response.status_code == 409 and response.get_json()["redirect"] == "/quiz"
+
+
+@pytest.mark.parametrize("body", [{}, {"question": "0", "choice": 1}, {"question": 0, "choice": True}, {"question": 0}])
+def test_api_rejects_bad_data(client, body):
+    start(client)
+    response = client.post("/api/answer", json=body)
+    assert response.status_code == 400
+    assert current_game(client).answers == []
+
+
+def test_api_without_a_game(client):
+    response = api_answer(client, 0, 0)
+    assert response.status_code == 404 and response.get_json()["redirect"] == "/"
+
+
+def test_api_late_answer_is_times_up(client, monkeypatch):
+    start(client)
+    run_clock_forward(client, monkeypatch, 60)
+    data = api_answer(client, 0, 0).get_json()
+    assert "Time's up!" in data["html"] and data["score"] == 0
