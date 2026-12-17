@@ -62,17 +62,15 @@ def test_typed_text_is_escaped_not_run(client):
     assert "&lt;script&gt;" in page
 
 
-def test_chosen_preset_is_highlighted_when_coming_back(client):
+def test_nothing_is_selected_when_coming_back_to_topic(client):
     choose_topic(client, "History")
     page = client.get("/").get_data(as_text=True)
-    assert page.count("choice selected") == 1
-    selected = page.index("choice selected")
-    assert page.rfind('value="History"', 0, selected) > page.rfind('value="Geography"', 0, selected)
+    assert "selected" not in page
 
 
-def test_custom_topic_is_refilled_when_coming_back(client):
+def test_custom_box_is_empty_when_coming_back_to_topic(client):
     choose_topic(client, "Volcanoes")
-    assert 'value="Volcanoes"' in client.get("/").get_data(as_text=True)
+    assert 'value="Volcanoes"' not in client.get("/").get_data(as_text=True)
 
 
 # ---- level page ----------------------------------------------------------
@@ -90,6 +88,12 @@ def test_level_page_shows_topic_and_each_level(client):
     for key, cfg in LEVELS.items():
         assert f'value="{key}"' in page
         assert f"Win with {needed_to_pass(key)} of {cfg['num_questions']} correct" in page
+
+
+def test_nothing_is_selected_when_coming_back_to_level(client):
+    choose_topic(client)
+    client.post("/level", data={"level": "hard"})
+    assert "selected" not in client.get("/level").get_data(as_text=True)
 
 
 @pytest.mark.parametrize("level", ["easy", "Medium", "HARD"])

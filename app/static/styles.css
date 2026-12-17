@@ -145,7 +145,6 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   transition: transform 0.12s, border-color 0.12s;
 }
 .choice:hover { transform: translateY(-2px); border-color: var(--brand); }
-.choice.selected { border-color: var(--brand); background: #f1ebff; }
 .choice-icon { font-size: 2rem; line-height: 1; }
 .choice-title { font-weight: 700; font-size: 1.1rem; }
 .choice-detail { font-size: 0.95rem; }

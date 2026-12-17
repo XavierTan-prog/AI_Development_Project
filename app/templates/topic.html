@@ -14,7 +14,7 @@
 <form method="post" action="{{ url_for('game.choose_topic') }}" class="topic-grid">
   {% for name in presets %}
   <button type="submit" name="topic" value="{{ name }}"
-          class="choice{% if name == current %} selected{% endif %}">
+          class="choice">
     <span class="choice-icon" aria-hidden="true">{{ icons.get(name, "❓") }}</span>
     <span class="choice-title">{{ name }}</span>
   </button>

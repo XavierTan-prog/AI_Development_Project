@@ -5,7 +5,8 @@ Flow:  /  (topic)  ->  /level  ->  /start  (quiz and results come next)
 The player's choices are kept in Flask's session, a cookie that Flask signs
 with SECRET_KEY so the player can't tamper with it. Every form is a POST that
 redirects to the next page (the "Post/Redirect/Get" pattern), so refreshing a
-page never resubmits a form.
+page never resubmits a form. The pages always start with nothing selected,
+even when the player goes back to change a choice.
 """
 import math
 
@@ -37,19 +38,19 @@ def needed_to_pass(level: str) -> int:
 def _render_topic_page(error: str | None = None, typed: str = "", status: int = 200):
     """Show the topic page, optionally with an error and the text the player typed.
 
+    Nothing is pre-selected: a player coming back to change their topic
+    starts with a clean page.
+
     Args:
         error: A message explaining why the topic was rejected, or None.
-        typed: What the player typed in the custom box, so they can fix it.
+        typed: What the player typed in the custom box, so they can fix it
+            after an error. Empty otherwise.
         status: The HTTP status code (400 when the topic was rejected).
     """
-    current = session.get("topic")
-    if not typed and current and current not in PRESET_TOPICS:
-        typed = current  # show their previous custom topic in the box
     return render_template(
         "topic.html",
         step=1,
         presets=PRESET_TOPICS,
-        current=current,
         typed=typed,
         error=error,
         max_length=MAX_TOPIC_LENGTH,
@@ -81,6 +82,8 @@ def choose_topic():
 def _render_level_page(error: str | None = None, status: int = 200):
     """Show the level page with each level's question count and pass mark.
 
+    Nothing is pre-selected, even if the player chose a level before.
+
     Args:
         error: A message explaining why the level was rejected, or None.
         status: The HTTP status code (400 when the level was rejected).
@@ -101,7 +104,6 @@ def _render_level_page(error: str | None = None, status: int = 200):
         step=2,
         topic=session["topic"],
         levels=levels,
-        current=session.get("level"),
         error=error,
     ), status
 

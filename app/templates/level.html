@@ -17,7 +17,7 @@
 <form method="post" action="{{ url_for('game.choose_level') }}" class="level-grid">
   {% for lvl in levels %}
   <button type="submit" name="level" value="{{ lvl.key }}"
-          class="choice level-{{ lvl.key }}{% if lvl.key == current %} selected{% endif %}">
+          class="choice level-{{ lvl.key }}">
     <span class="choice-title">{{ lvl.name }}</span>
     <span class="choice-detail">{{ lvl.questions }} questions</span>
     <span class="choice-detail">Win with {{ lvl.needed }} of {{ lvl.questions }} correct ({{ lvl.percent }}%)</span>
