@@ -1,7 +1,15 @@
+# Files that must never go into the Docker image.
+
+# Secrets: passed in when the container starts (docker-compose.yml env_file) instead.
 .env
+
+# Local tools and generated files
 .venv
 .git
-logs/
 __pycache__/
 .pytest_cache/
+logs/
+
+# Not needed to run the game
 tests/
+Claude outputs/

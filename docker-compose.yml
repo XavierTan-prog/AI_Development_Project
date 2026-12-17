@@ -1,0 +1,14 @@
+# Runs PromptPop with one command:   docker compose up --build
+# Then open http://localhost:5000.   Stop it with:   docker compose down
+
+services:
+  promptpop:
+    build: .
+    image: promptpop:latest
+    ports:
+      - "5000:5000"   # your computer's port 5000 -> the container's port 5000
+    env_file:
+      - .env          # GROQ_API_KEY, GROQ_MODEL and SECRET_KEY, passed in at start-up (never copied into the image)
+    volumes:
+      - ./logs:/app/logs   # the attempt log is written to your logs/ folder, so it survives restarts
+    restart: unless-stopped   # start again automatically if it crashes (not after "docker compose down")

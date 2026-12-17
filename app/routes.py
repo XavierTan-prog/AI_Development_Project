@@ -352,6 +352,15 @@ def play_again():
     return _start_game(session["topic"], session["level"])
 
 
+@bp.get("/health")
+def health():
+    """A tiny check that the server is up, used by Docker's HEALTHCHECK.
+
+    It doesn't call Groq, so it stays fast and uses none of the AI allowance.
+    """
+    return jsonify(status="ok")
+
+
 @bp.app_errorhandler(404)
 def not_found(error):
     """Friendly page for an address that doesn't exist."""

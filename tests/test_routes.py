@@ -131,3 +131,12 @@ def test_effects_play_for_everyone_by_default(client, monkeypatch):
 def test_reduced_motion_can_be_respected(client, monkeypatch):
     monkeypatch.setattr(config, "RESPECT_REDUCED_MOTION", True)
     assert '<body class="respect-reduced-motion">' in client.get("/").get_data(as_text=True)
+
+
+# ---- health check (used by Docker) ---------------------------------------
+
+
+def test_health_check(client, fake_generator):
+    response = client.get("/health")
+    assert response.status_code == 200 and response.get_json() == {"status": "ok"}
+    assert fake_generator.calls == []  # never touches the AI
