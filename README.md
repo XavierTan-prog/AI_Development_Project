@@ -217,6 +217,7 @@ pytest tests/test_browser.py
 
 3. The AI's answer key can be wrong. In one Hard maths quiz, the explanation worked out 9, but the marked answer was −9. The checks verify the quiz's structure, not whether the answers are correct.
 
+4. Games live in memory. A server restart clears games in progress, and that's why Docker runs exactly one worker.
 ---
 
 ## Section 7: Future Improvements
