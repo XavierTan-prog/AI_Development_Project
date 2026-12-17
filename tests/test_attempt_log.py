@@ -4,7 +4,7 @@ import groq
 from app.attempt_log import read_log
 from app.config import LOG_REPLY_CHARS
 from app.quiz_generator import generate_quiz
-from app.config import LEVELS, REASONING_EFFORT
+from app.config import LEVELS
 from conftest import CutOff, FakeGroq, invalid_json_error, make_question, quiz_json, rate_limit_error, status_error
 
 GOOD = quiz_json(5)
@@ -41,10 +41,11 @@ def test_long_replies_are_cut(waits):
     assert len(failed["reply"]) == LOG_REPLY_CHARS and failed["reply_truncated"] is True
 
 
-def test_rate_limit_logs_kind_and_wait(waits):
-    run(FakeGroq(status_error(groq.RateLimitError, 429, headers={"retry-after": "2"}), GOOD), waits)
+def test_rate_limit_is_logged_and_does_not_wait(waits):
+    run(FakeGroq(status_error(groq.RateLimitError, 429, headers={"retry-after": "2"})), waits)
     limited = read_log()[0]
-    assert limited["outcome"] == "rate_limited" and limited["wait_seconds"] == 2.0
+    assert limited["outcome"] == "rate_limited" and limited["wait_seconds"] is None
+    assert waits == []  # the model rests instead; the game doesn't wait
 
 
 def test_fallback_is_logged_with_reason(waits):
@@ -83,7 +84,8 @@ def test_invalid_json_logs_what_the_model_wrote(waits):
 def test_settings_are_logged(waits):
     run(FakeGroq(GOOD), waits)
     attempt = read_log()[0]
-    assert attempt["reasoning_effort"] == REASONING_EFFORT  # whatever config.py is set to
+    assert attempt["model"] == "test-model"
+    assert attempt["reasoning_effort"] is None  # test-model isn't in config.MODEL_SETTINGS
     assert attempt["max_completion_tokens"] == LEVELS["easy"]["max_completion_tokens"]
 
 

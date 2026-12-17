@@ -6,7 +6,9 @@ The exceptions form two families:
     ValueError
     └── QuizValidationError     the AI's output was unusable (retry with feedback)
     QuizGenerationError         no quiz could be made, and retrying won't help
-    └── TemporaryAPIError       an API failure that may clear up (wait, then retry)
+    ├── TemporaryAPIError       an API failure that may clear up (wait, then retry,
+    │                           or for a rate limit, switch to the next model)
+    └── ModelUnavailableError   this model can't handle the request (switch model)
 """
 import random
 import re
@@ -32,7 +34,14 @@ class QuizValidationError(ValueError):
 
 class QuizGenerationError(Exception):
     """Raised when a quiz can't be produced (API problem or unusable output).
-    A plain QuizGenerationError is permanent: retrying won't help."""
+    A plain QuizGenerationError is permanent: retrying won't help, and nor will
+    switching to another model (e.g. a bad API key, used for every model)."""
+
+
+class ModelUnavailableError(QuizGenerationError):
+    """This model can't handle the request (unknown model, no permission, or a
+    setting it rejects), but another model might, so the game switches to the
+    next model instead of giving up."""
 
 
 class TemporaryAPIError(QuizGenerationError):
@@ -87,12 +96,15 @@ def translate_groq_error(err: groq.APIError, model: str) -> QuizGenerationError 
     quiz, not a bad request, so it becomes a QuizValidationError: the game
     retries and tells the model what to fix, just as for any invalid quiz.
 
-    Other errors are sorted into two kinds:
+    Other errors are sorted into three kinds:
       - Temporary (rate limit, timeout, network, Groq server error): returned
-        as TemporaryAPIError, so generate_quiz() waits and retries.
-      - Permanent (bad API key, unknown model, no permission, bad request,
-        anything unexpected): returned as QuizGenerationError, because
-        retrying can't fix them.
+        as TemporaryAPIError. generate_quiz() switches model after a rate
+        limit, and waits and retries the same model for the others.
+      - About this model (unknown model, no permission, a rejected setting or
+        other bad request): returned as ModelUnavailableError, so the game
+        switches to the next model.
+      - Permanent (bad API key, anything unexpected): returned as
+        QuizGenerationError, because no model can fix them.
 
     The order of the checks matters: the specific Groq error types are
     subclasses of the general ones checked last.
@@ -125,9 +137,10 @@ def translate_groq_error(err: groq.APIError, model: str) -> QuizGenerationError 
     if isinstance(err, groq.AuthenticationError):
         return QuizGenerationError("Groq rejected the API key. Check GROQ_API_KEY in .env.")
     if isinstance(err, groq.NotFoundError):
-        return QuizGenerationError(f'Groq doesn\'t recognise the model "{model}". Check GROQ_MODEL in .env.')
+        return ModelUnavailableError(f'Groq doesn\'t recognise the model "{model}". Check the model names in .env.')
     if isinstance(err, groq.APIStatusError):  # 400 bad request, 403 permission denied, etc.
-        return QuizGenerationError(f"Groq refused the request ({err.status_code}): {err.message}")
+        reason = _error_details(err).get("message") or err.message
+        return ModelUnavailableError(f'Groq refused the request for "{model}" ({err.status_code}): {reason}')
     return QuizGenerationError(f"Unexpected error from Groq: {err}")
 
 

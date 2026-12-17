@@ -1,4 +1,7 @@
-"""Builds the prompt, calls the Groq model and returns a verified, shuffled quiz.
+"""Builds the prompt, calls the Groq models and returns a verified, shuffled quiz.
+
+The models are tried in order (see app/model_roster.py): the main model from .env,
+then the backups. If every model fails, the quiz comes from the fallback bank.
 
 Run from the project root:
     python -m app.quiz_generator "Photosynthesis" medium
@@ -17,9 +20,10 @@ from dotenv import load_dotenv
 from groq import Groq
 
 from app.attempt_log import log_attempt, log_result, new_run_id
-from app.config import LEVELS, MAX_ATTEMPTS, REASONING_EFFORT, REQUEST_TIMEOUT, TEMPERATURE
+from app.config import ATTEMPTS_PER_MODEL, LEVELS, REQUEST_TIMEOUT, TEMPERATURE
 from app.errors import (
     TOO_LONG_FEEDBACK,
+    ModelUnavailableError,
     QuizGenerationError,
     QuizValidationError,
     TemporaryAPIError,
@@ -27,6 +31,7 @@ from app.errors import (
     translate_groq_error,
 )
 from app.fallback import fallback_quiz
+from app.model_roster import model_order, model_settings, roster
 from app.validators import Quiz, clean_topic, validate_quiz
 
 load_dotenv()
@@ -117,22 +122,24 @@ def get_client() -> Groq:
     return Groq(api_key=api_key, max_retries=0, timeout=REQUEST_TIMEOUT)
 
 
-def call_model(messages: list[dict], client: Groq, max_completion_tokens: int | None = None) -> ModelReply:
-    """Send the messages to the Groq model and return its raw reply.
+def call_model(
+    messages: list[dict], client: Groq, model: str, max_completion_tokens: int | None = None
+) -> ModelReply:
+    """Send the messages to one Groq model and return its raw reply.
 
-    Uses the model named in GROQ_MODEL, JSON mode (so the reply should be a
-    JSON object), and TEMPERATURE and REASONING_EFFORT from config.py. When
-    reasoning is switched on, reasoning_format is set to "hidden": Groq
-    requires "hidden" or "parsed" in JSON mode, and the game only needs the
-    final answer (the reasoning still counts towards the tokens used).
+    Uses JSON mode (so the reply should be a JSON object), TEMPERATURE from
+    config.py, and the model's own extra settings from config.MODEL_SETTINGS
+    (e.g. reasoning_effort), since models accept different settings.
 
     Any Groq error is passed to errors.translate_groq_error(), which sorts it
-    into temporary (worth retrying) or permanent, or, if the model's reply
-    wasn't valid JSON, a QuizValidationError (retried with feedback).
+    into temporary (worth retrying), about this model (switch model) or
+    permanent, or, if the model's reply wasn't valid JSON, a
+    QuizValidationError (retried with feedback).
 
     Args:
         messages: The chat messages from build_messages().
         client: The Groq client from get_client() (or a fake one in tests).
+        model: The Groq model to ask, e.g. "qwen/qwen3.8-27b".
         max_completion_tokens: The longest reply allowed (the level's cap
             from config.py), or None for Groq's default.
 
@@ -141,20 +148,14 @@ def call_model(messages: list[dict], client: Groq, max_completion_tokens: int | 
         parsed), the token usage for the attempt log, and the finish reason.
 
     Raises:
-        TemporaryAPIError: For failures worth retrying.
+        TemporaryAPIError: For failures that may clear up (incl. rate limits).
+        ModelUnavailableError: If this model can't handle the request.
         QuizValidationError: If Groq's JSON mode rejected the model's reply.
-        QuizGenerationError: If GROQ_MODEL isn't set or the failure is permanent.
+        QuizGenerationError: If the failure is permanent (e.g. a bad API key).
     """
-    model = os.getenv("GROQ_MODEL")
-    if not model:
-        raise QuizGenerationError("GROQ_MODEL is missing. Add it to your .env file.")
-    options = {}
+    options = model_settings(model)
     if max_completion_tokens is not None:
         options["max_completion_tokens"] = max_completion_tokens
-    if REASONING_EFFORT is not None:
-        options["reasoning_effort"] = REASONING_EFFORT
-        if REASONING_EFFORT != "none":  # "none" is only accepted by some models, not qwen3.8-27b
-            options["reasoning_format"] = "hidden"
     try:
         response = client.chat.completions.create(
             model=model,
@@ -218,16 +219,24 @@ def shuffle_options(quiz: Quiz, rng: random.Random | None = None) -> Quiz:
 
 
 def _generate_with_ai(topic: str, level: str, client: Groq | None, sleep, run_id: str) -> Quiz:
-    """Ask the AI for a quiz, retrying up to MAX_ATTEMPTS times.
+    """Ask the AI models for a quiz, one after another, until one succeeds.
 
-    Each attempt calls the AI, parses its reply and validates the quiz, and
-    is recorded in the attempt log. What happens on a failure depends on its kind:
-      - The AI's quiz fails validation: retry straight away, telling the
-        model what was wrong. The AI's reply is saved in the log.
-      - Temporary API error: wait (Groq's retry-after time, or exponential
-        backoff if it gave none), then retry. If Groq asks for a wait longer
-        than MAX_RETRY_WAIT (e.g. the daily limit is used up), give up now.
-      - Permanent API error (bad key, unknown model): give up immediately.
+    Models are tried in order (main model first, see model_roster.py), skipping
+    any that are resting after a rate limit. Each model gets up to
+    ATTEMPTS_PER_MODEL attempts. Every attempt is recorded in the attempt log.
+    What happens on a failure depends on its kind:
+      - The AI's quiz fails validation: retry the same model straight away,
+        telling it what was wrong (the AI's reply is saved in the log). After
+        ATTEMPTS_PER_MODEL invalid quizzes, move on to the next model.
+      - Rate limit (429): the model rests (see model_roster.py) and the next
+        model is tried straight away. Groq's limits are per model, so waiting
+        would only keep the player waiting.
+      - The model can't handle the request (unknown model, no permission, a
+        rejected setting): move on to the next model.
+      - Timeout, connection or server error: wait (exponential backoff) and
+        retry the same model; move on once its attempts are used up.
+      - Permanent error (bad API key): give up straight away, since the same
+        key is used for every model.
 
     Args:
         topic: The cleaned topic.
@@ -237,66 +246,91 @@ def _generate_with_ai(topic: str, level: str, client: Groq | None, sleep, run_id
         run_id: The ID that links this quiz's log records together.
 
     Returns:
-        A validated Quiz written by the AI. Its options are not shuffled yet.
+        A validated Quiz written by the AI, with quiz.model set to the model
+        that wrote it. Its options are not shuffled yet.
 
     Raises:
-        QuizGenerationError: If no valid quiz could be produced. The message
-            says why.
+        QuizGenerationError: If no model produced a valid quiz. The message
+            says what went wrong with each model tried.
     """
+    all_models = model_order()
+    if not all_models:
+        raise QuizGenerationError("GROQ_MODEL is missing. Add it to your .env file.")
+    models = roster.available(all_models)
+    if not models:
+        raise QuizGenerationError(
+            f"Every AI model ({', '.join(all_models)}) is resting after hitting Groq's rate limits."
+        )
+
     client = client or get_client()
-    feedback = None
-    last_problem = None
+    attempt = 0  # counts every attempt of this quiz, across all models, for the log
+    problems = []  # what went wrong with each model, for the final error message
 
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        started = time.perf_counter()
-        reply = None
+    for model in models:
+        feedback = None
+        last_problem = None
+        for try_number in range(1, ATTEMPTS_PER_MODEL + 1):
+            attempt += 1
+            started = time.perf_counter()
+            reply = None
 
-        def log(outcome: str, **details) -> None:
-            """Record this attempt, filling in the fields every record shares."""
-            log_attempt(
-                run_id, topic, level, attempt, outcome,
-                duration_ms=round((time.perf_counter() - started) * 1000),
-                usage=reply.usage if reply else None,
-                **details,
-            )
+            def log(outcome: str, **details) -> None:
+                """Record this attempt, filling in the fields every record shares."""
+                log_attempt(
+                    run_id, topic, level, attempt, outcome,
+                    model=model,
+                    duration_ms=round((time.perf_counter() - started) * 1000),
+                    usage=reply.usage if reply else None,
+                    **details,
+                )
 
-        try:
-            reply = call_model(build_messages(topic, level, feedback), client, LEVELS[level]["max_completion_tokens"])
-            if reply.finish_reason == "length":  # cut off at the cap: the JSON is incomplete
-                raise QuizValidationError(TOO_LONG_FEEDBACK)
-            quiz = validate_quiz(parse_response(reply.text), topic, level)
-
-        except QuizValidationError as err:
-            last_problem = f"the AI's quiz failed validation: {err}"
-            feedback = str(err)
-            log("validation_error", error=str(err), reply=reply.text if reply else err.reply)
-            if attempt < MAX_ATTEMPTS:
-                logger.warning("Attempt %d/%d: %s. Retrying now.", attempt, MAX_ATTEMPTS, last_problem.rstrip("."))
-            continue
-
-        except TemporaryAPIError as err:
-            last_problem = str(err)
-            if attempt == MAX_ATTEMPTS:
-                log(err.kind, error=str(err), rate_limit=err.rate_limit)
-                break
             try:
-                wait = seconds_to_wait(err, attempt)
-            except QuizGenerationError as too_long:  # Groq wants us to wait too long
-                log(err.kind, error=str(too_long), rate_limit=err.rate_limit)
+                reply = call_model(build_messages(topic, level, feedback), client, model,
+                                   LEVELS[level]["max_completion_tokens"])
+                if reply.finish_reason == "length":  # cut off at the cap: the JSON is incomplete
+                    raise QuizValidationError(TOO_LONG_FEEDBACK)
+                quiz = validate_quiz(parse_response(reply.text), topic, level)
+
+            except QuizValidationError as err:
+                last_problem = f"the AI's quiz failed validation: {err}"
+                feedback = str(err)
+                log("validation_error", error=str(err), reply=reply.text if reply else err.reply)
+                logger.warning("%s, try %d/%d: %s.", model, try_number, ATTEMPTS_PER_MODEL, last_problem.rstrip("."))
+                continue
+
+            except TemporaryAPIError as err:
+                last_problem = str(err)
+                if err.kind == "rate_limited":
+                    rested = roster.rest(model, err.retry_after)
+                    log(err.kind, error=str(err), rate_limit=err.rate_limit)
+                    logger.warning("%s: %s Resting it for %.0fs and trying the next model.", model, err, rested)
+                    break
+                if try_number == ATTEMPTS_PER_MODEL:
+                    log(err.kind, error=str(err))
+                    break
+                wait = seconds_to_wait(err, try_number)
+                log(err.kind, error=str(err), wait_seconds=wait)
+                logger.warning("%s, try %d/%d: %s Retrying in %.1fs.", model, try_number, ATTEMPTS_PER_MODEL, err, wait)
+                sleep(wait)
+                continue
+
+            except ModelUnavailableError as err:
+                last_problem = str(err)
+                log("model_unavailable", error=str(err))
+                logger.warning("%s: %s Trying the next model.", model, err)
+                break
+
+            except QuizGenerationError as err:  # permanent, e.g. a bad API key: no model can help
+                log("permanent_error", error=str(err))
                 raise
-            log(err.kind, error=str(err), wait_seconds=wait, rate_limit=err.rate_limit)
-            logger.warning("Attempt %d/%d: %s Retrying in %.1fs.", attempt, MAX_ATTEMPTS, err, wait)
-            sleep(wait)
-            continue
 
-        except QuizGenerationError as err:  # permanent: retrying can't help
-            log("permanent_error", error=str(err))
-            raise
+            log("ok")
+            quiz.model = model
+            return quiz
 
-        log("ok")
-        return quiz
+        problems.append(f"{model}: {last_problem}")
 
-    raise QuizGenerationError(f"Gave up after {MAX_ATTEMPTS} attempts. Last problem: {last_problem}")
+    raise QuizGenerationError("No AI model could make the quiz. " + " | ".join(problems))
 
 
 def generate_quiz(
@@ -309,8 +343,8 @@ def generate_quiz(
     """Produce a complete, checked quiz. This is the function the game calls.
 
     Steps: check the level, clean the topic, ask the AI for a quiz (with
-    retries, see _generate_with_ai). If the AI can't produce one for any
-    reason, use pre-written questions from the fallback bank instead, so the
+    retries and switching models, see _generate_with_ai). If no model can
+    produce one, use pre-written questions from the fallback bank instead, so the
     player can always play. Finally, shuffle the options. Every attempt and
     the final result are recorded in logs/quiz_attempts.jsonl, linked by a
     shared run ID.
@@ -344,12 +378,12 @@ def generate_quiz(
         quiz = _generate_with_ai(topic, level, client, sleep, run_id)
     except QuizGenerationError as err:
         if not use_fallback:
-            log_result(run_id, topic, level, "none", fallback_reason=str(err))
+            log_result(run_id, topic, level, "none", fallback_reason=str(err), model=None)
             raise
         logger.warning("Couldn't get a quiz from the AI (%s). Using the fallback question bank.", err)
         quiz = fallback_quiz(topic, level)
         quiz.fallback_reason = str(err)
-    log_result(run_id, quiz.topic, level, quiz.source, quiz.fallback_reason)
+    log_result(run_id, quiz.topic, level, quiz.source, quiz.fallback_reason, model=quiz.model)
     return shuffle_options(quiz)
 
 
@@ -358,12 +392,12 @@ def print_quiz(quiz: Quiz) -> None:
 
     Each question is shown with options A to D, the correct one marked with
     "*", followed by its explanation. The header says whether the quiz was
-    written by the AI or came from the fallback bank.
+    written by an AI model (and which one) or came from the fallback bank.
 
     Args:
         quiz: The Quiz to print.
     """
-    source = "written by the AI" if quiz.source == "ai" else "from the fallback question bank"
+    source = f"written by {quiz.model}" if quiz.source == "ai" else "from the fallback question bank"
     print(f"\n{quiz.topic} ({quiz.level}), {len(quiz.questions)} questions, {source}\n")
     for n, q in enumerate(quiz.questions, start=1):
         print(f"Q{n}. {q.question}")

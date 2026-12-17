@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from app import attempt_log, fallback
+from app.model_roster import roster
 
 REQUEST = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
 
@@ -120,11 +121,15 @@ class FakeGroq:
 @pytest.fixture(autouse=True)
 def isolated_env(monkeypatch, tmp_path):
     """Runs around every test: writes the attempt log to a temporary file
-    (never your real logs/ folder) and sets a fake model name."""
+    (never your real logs/ folder), sets a fake model name with no backup
+    models, and makes sure no model is resting."""
     log_file = tmp_path / "quiz_attempts.jsonl"
     monkeypatch.setattr(attempt_log, "LOG_FILE", log_file)
     monkeypatch.setenv("GROQ_MODEL", "test-model")
+    monkeypatch.setenv("GROQ_BACKUP_MODELS", "")  # one model unless a test adds backups
+    roster.clear()
     yield log_file
+    roster.clear()  # forget models that rested during the test
     fallback.load_fallback_bank.cache_clear()  # in case a test swapped the fallback file
 
 

@@ -123,6 +123,7 @@ class Quiz(BaseModel):
             pre-written question bank.
         fallback_reason: Why the fallback was used (None for AI quizzes).
             Useful for logs; the player only needs a short notice.
+        model: The AI model that wrote the quiz (None for fallback quizzes).
     """
 
     topic: str
@@ -130,6 +131,7 @@ class Quiz(BaseModel):
     questions: list[Question]
     source: Literal["ai", "fallback"] = "ai"
     fallback_reason: str | None = None
+    model: str | None = None
 
 
 def clean_topic(topic: str) -> str:

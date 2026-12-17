@@ -77,6 +77,25 @@ def _by_settings(attempts: list[dict]) -> dict:
     return table
 
 
+def _by_model(attempts: list[dict]) -> dict:
+    """For each AI model: how its attempts went and how much it wrote on average."""
+    groups = defaultdict(list)
+    for a in attempts:
+        groups[a.get("model") or "not recorded"].append(a)
+    table = {}
+    for model, group in groups.items():
+        completion = [(a.get("usage") or {}).get("completion_tokens") for a in group]
+        completion = [c for c in completion if c]
+        table[model] = {
+            "attempts": len(group),
+            "ok": sum(a["outcome"] == "ok" for a in group),
+            "rate_limited": sum(a["outcome"] == "rate_limited" for a in group),
+            "unavailable": sum(a["outcome"] == "model_unavailable" for a in group),
+            "avg_completion_tokens": sum(completion) / len(completion) if completion else None,
+        }
+    return table
+
+
 def _avg_output_by_level(attempts: list[dict]) -> dict:
     """Average output (completion) tokens per AI attempt, for each level."""
     outputs = defaultdict(list)
@@ -128,7 +147,8 @@ def summarise(records: list[dict], today: date | None = None) -> dict:
         ),
         "fallback_reasons": Counter(r.get("fallback_reason") for r in results if r["source"] == "fallback"),
         "avg_tokens_by_level": {lvl: sum(t) / len(t) for lvl, t in tokens_by_level.items()},
-        "models": Counter(r.get("model") for r in results),
+        "models": Counter(r.get("model") or "question bank" for r in results),
+        "by_model": _by_model(attempts),
         "today": today,
         "requests_today": sum(a["outcome"] not in NOT_HANDLED and _record_date(a) == today for a in attempts),
         "tokens_today": sum(
@@ -152,7 +172,7 @@ def print_summary(s: dict) -> None:
         print(f"  failed (no fallback): {_percent(s['failed'], s['quizzes'])}")
     print(f"AI right first time:    {_percent(s['first_try_ok'], s['runs_with_attempts'])}")
     print(f"Average AI attempts:    {s['avg_attempts']:.2f} per quiz")
-    print(f"Models used:            {', '.join(f'{m} ({n})' for m, n in s['models'].items()) or 'n/a'}")
+    print(f"Quizzes written by:     {', '.join(f'{m} ({n})' for m, n in s['models'].most_common()) or 'n/a'}")
 
     print("\nAttempt outcomes:")
     for outcome, n in s["outcomes"].most_common():
@@ -199,6 +219,14 @@ def print_summary(s: dict) -> None:
                   f"on average {used:,.0f} already used and {requested:,.0f} requested")
         if s["rate_limited_without_details"]:
             print(f"  {s['rate_limited_without_details']} × no details recorded (older log lines)")
+
+    if s["by_model"]:
+        print("\nBy model (every attempt):")
+        print(f"  {'model':<24} {'attempts':>8} {'valid':>12} {'429s':>5} {'refused':>8} {'avg reply':>10}")
+        for model, row in sorted(s["by_model"].items(), key=lambda kv: -kv[1]["attempts"]):
+            avg = f"{row['avg_completion_tokens']:,.0f}" if row["avg_completion_tokens"] else "-"
+            print(f"  {model:<24} {row['attempts']:>8} {_percent(row['ok'], row['attempts']):>12} "
+                  f"{row['rate_limited']:>5} {row['unavailable']:>8} {avg:>10}")
 
     if s["by_settings"]:
         print("\nBy settings (attempts Groq answered):")

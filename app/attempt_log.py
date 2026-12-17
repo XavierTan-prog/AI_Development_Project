@@ -18,7 +18,7 @@ import os
 import uuid
 from datetime import datetime, timezone
 
-from app.config import LEVELS, LOG_FILE, LOG_REPLY_CHARS, REASONING_EFFORT, TEMPERATURE
+from app.config import LEVELS, LOG_FILE, LOG_REPLY_CHARS, MODEL_SETTINGS, TEMPERATURE
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +85,7 @@ def log_attempt(
     usage=None,
     reply: str | None = None,
     rate_limit: dict | None = None,
+    model: str | None = None,
 ) -> None:
     """Record one attempt to get a quiz from the AI.
 
@@ -102,19 +103,21 @@ def log_attempt(
             LOG_REPLY_CHARS characters, so you can see what the model got wrong.
         rate_limit: For a 429, which limit was hit and Groq's numbers
             (limit, used, requested), from errors.rate_limit_details().
+        model: The model this attempt asked (GROQ_MODEL from .env if None).
 
-    Each record also notes the settings in force (temperature, reasoning
-    effort and the reply cap for the level), so different settings can be
-    compared later in scripts/summarise_logs.py.
+    Each record also notes the settings in force (temperature, the model's
+    reasoning effort and the reply cap for the level), so different models
+    and settings can be compared later in scripts/summarise_logs.py.
     """
+    model = model or os.getenv("GROQ_MODEL")
     record = {
         "type": "attempt",
         "run_id": run_id,
         "topic": topic,
         "level": level,
-        "model": os.getenv("GROQ_MODEL"),
+        "model": model,
         "temperature": TEMPERATURE,
-        "reasoning_effort": REASONING_EFFORT,
+        "reasoning_effort": MODEL_SETTINGS.get(model, {}).get("reasoning_effort"),
         "max_completion_tokens": LEVELS.get(level, {}).get("max_completion_tokens"),
         "attempt": attempt,
         "outcome": outcome,
@@ -130,7 +133,9 @@ def log_attempt(
     _write(record)
 
 
-def log_result(run_id: str, topic: str, level: str, source: str, fallback_reason: str | None = None) -> None:
+def log_result(
+    run_id: str, topic: str, level: str, source: str, fallback_reason: str | None = None, model: str | None = None
+) -> None:
     """Record how a quiz request finished.
 
     Args:
@@ -141,13 +146,14 @@ def log_result(run_id: str, topic: str, level: str, source: str, fallback_reason
         source: "ai", "fallback", or "none" if the request failed and the
             fallback was turned off.
         fallback_reason: Why the AI didn't produce the quiz, if it didn't.
+        model: The model that wrote the quiz (None if it came from the fallback bank).
     """
     _write({
         "type": "result",
         "run_id": run_id,
         "topic": topic,
         "level": level,
-        "model": os.getenv("GROQ_MODEL"),
+        "model": model,
         "source": source,
         "fallback_reason": fallback_reason,
     })

@@ -76,12 +76,13 @@ Commands are shown for **Windows (PowerShell)**. Where macOS or Linux is differe
    cp .env.example .env
    ```
 
-3. Open `.env` in a text editor and fill in the three values:
+3. Open `.env` in a text editor and fill in the values:
 
    | Setting | What to put |
    |---|---|
    | `GROQ_API_KEY` | Your API key from [console.groq.com](https://console.groq.com), under **API Keys** |
-   | `GROQ_MODEL` | `qwen/qwen3.8-27b` |
+   | `GROQ_MODEL` | The main AI model, tried first: `qwen/qwen3.8-27b` |
+   | `GROQ_BACKUP_MODELS` | Backup models, tried in order if the main one fails: `openai/gpt-oss-20b,openai/gpt-oss-120b` (already filled in) |
    | `SECRET_KEY` | A long random string, which keeps players' games secure. With Python installed, make one with the command below; otherwise any long random mix of letters and numbers works |
 
    ```powershell
@@ -212,7 +213,7 @@ pytest tests/test_browser.py
 
 1. It does not handle topics well when the token limit is reached, retries used up, invalid quizzes or a missing key as it will just pull from a question bank of "General Knowledge". Preset topics fall back to their own pool. Only custom topics get General Knowledge
 
-2. Groq's free account allows 1,000 output tokens a minute for the model `qwen/qwen3.8-27b`. A Hard quiz writes about 1,000–2,400, so after one Hard quiz the next attempt is often refused and the player gets the question bank instead.
+2. Groq's free account allows 1,000 output tokens a minute for the model `qwen/qwen3.8-27b`. A Hard quiz writes about 1,000–2,400, so after one Hard quiz the next attempt is often refused and the player gets the question bank instead. To soften this, PromptPop switches to backup models (`openai/gpt-oss-20b`, then `openai/gpt-oss-120b`), which Groq limits separately, before using the question bank.
 
 3. The AI's answer key can be wrong. In one Hard maths quiz, the explanation worked out 9, but the marked answer was −9. The checks verify the quiz's structure, not whether the answers are correct.
 
