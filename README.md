@@ -204,8 +204,8 @@ pytest tests/test_browser.py
 
 **Application's Output:** The user would see that once they have picked their topic and difficulty level, there is a loading circle showing the generation of the quizes. During this time, the prompt is being crafted and sent to the AI model to generate the quiz. The users will then see a page with a quiz question with 4 options to choose from and a results page that will show the quiz results. (Can be found from the Screenshots folder or from the website's quiz and results pages).
 
-![User Input](screenshots/Topic%20page.png)
-![Application Output](screenshots/Quiz%20page.png)
+<img src="screenshots/Topic page.png" alt="User Input" width="40%"> <img src="screenshots/Quiz page.png" alt="Application Output" width="40%">
+
 ---
 
 ## Section 6: Known Limitations
