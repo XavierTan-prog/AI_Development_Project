@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Choose a topic{% endblock %}
+
+{% block content %}
+{% set icons = {"Mathematics": "➗", "Science": "🔬", "History": "🏛️", "Geography": "🌍", "Programming": "💻"} %}
+
+<h1>What do you want to be quizzed on?</h1>
+<p class="lead">Pick a topic, or type in anything you're curious about.</p>
+
+{% if error %}
+<p class="alert alert-error" id="topic-error" role="alert">{{ error }}</p>
+{% endif %}
+
+<form method="post" action="{{ url_for('game.choose_topic') }}" class="topic-grid">
+  {% for name in presets %}
+  <button type="submit" name="topic" value="{{ name }}"
+          class="choice{% if name == current %} selected{% endif %}">
+    <span class="choice-icon" aria-hidden="true">{{ icons.get(name, "❓") }}</span>
+    <span class="choice-title">{{ name }}</span>
+  </button>
+  {% endfor %}
+</form>
+
+<div class="divider"><span>or</span></div>
+
+<form method="post" action="{{ url_for('game.choose_topic') }}" class="custom-topic">
+  <label for="custom-topic">Your own topic</label>
+  <div class="input-row">
+    <input id="custom-topic" name="topic" type="text" required
+           maxlength="{{ max_length }}" value="{{ typed }}"
+           placeholder="e.g. Volcanoes, World War II, C++ basics"
+           {% if error %}aria-invalid="true" aria-describedby="topic-error topic-hint"{% else %}aria-describedby="topic-hint"{% endif %}>
+    <button type="submit" class="button primary">Next</button>
+  </div>
+  <p class="hint" id="topic-hint">
+    Up to {{ max_length }} characters: letters, numbers, spaces and - ' &amp; + # . , ( )
+  </p>
+</form>
+{% endblock %}

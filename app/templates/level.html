@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Choose a level{% endblock %}
+
+{% block content %}
+<p class="chosen-topic">
+  Topic: <strong>{{ topic }}</strong>
+  <a href="{{ url_for('game.topic') }}">Change</a>
+</p>
+
+<h1>How hard should it be?</h1>
+<p class="lead">Get enough questions right to win the round.</p>
+
+{% if error %}
+<p class="alert alert-error" role="alert">{{ error }}</p>
+{% endif %}
+
+<form method="post" action="{{ url_for('game.choose_level') }}" class="level-grid">
+  {% for lvl in levels %}
+  <button type="submit" name="level" value="{{ lvl.key }}"
+          class="choice level-{{ lvl.key }}{% if lvl.key == current %} selected{% endif %}">
+    <span class="choice-title">{{ lvl.name }}</span>
+    <span class="choice-detail">{{ lvl.questions }} questions</span>
+    <span class="choice-detail">Win with {{ lvl.needed }} of {{ lvl.questions }} correct ({{ lvl.percent }}%)</span>
+    <span class="choice-note">{{ lvl.description }}</span>
+  </button>
+  {% endfor %}
+</form>
+{% endblock %}

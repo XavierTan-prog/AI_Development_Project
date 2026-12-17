@@ -1,0 +1,130 @@
+"""Tests for app/routes.py: the topic and level pages, using Flask's test client."""
+import pytest
+
+from app import create_app
+from app.config import LEVELS, PRESET_TOPICS
+from app.routes import needed_to_pass
+
+
+@pytest.fixture
+def client():
+    """A browser stand-in for the game. Each test starts with an empty session."""
+    app = create_app({"TESTING": True, "SECRET_KEY": "test-secret"})
+    return app.test_client()
+
+
+def choose_topic(client, topic="Volcanoes"):
+    return client.post("/topic", data={"topic": topic})
+
+
+# ---- needed_to_pass ------------------------------------------------------
+
+
+@pytest.mark.parametrize("level, needed", [("easy", 3), ("medium", 6), ("hard", 8)])
+def test_needed_to_pass(level, needed):
+    assert needed_to_pass(level) == needed
+
+
+# ---- topic page ----------------------------------------------------------
+
+
+def test_topic_page_lists_every_preset(client):
+    page = client.get("/").get_data(as_text=True)
+    for name in PRESET_TOPICS:
+        assert f'value="{name}"' in page
+    assert 'name="topic"' in page and "PromptPop" in page
+
+
+@pytest.mark.parametrize("topic", ["Science", "  Volcanoes  ", "C++ basics"])
+def test_good_topic_is_saved_and_goes_to_level(client, topic):
+    response = choose_topic(client, topic)
+    assert response.status_code == 302 and response.headers["Location"] == "/level"
+    with client.session_transaction() as session:
+        assert session["topic"] == " ".join(topic.split())
+
+
+@pytest.mark.parametrize(
+    "topic, message",
+    [("", "enter a topic"), ("a" * 60, "50 characters"), ("<script>alert(1)</script>", "can only contain")],
+)
+def test_bad_topic_shows_error_and_keeps_text(client, topic, message):
+    response = choose_topic(client, topic)
+    page = response.get_data(as_text=True)
+    assert response.status_code == 400
+    assert message in page
+    with client.session_transaction() as session:
+        assert "topic" not in session
+
+
+def test_typed_text_is_escaped_not_run(client):
+    page = choose_topic(client, "<script>alert(1)</script>").get_data(as_text=True)
+    assert "<script>alert(1)</script>" not in page
+    assert "&lt;script&gt;" in page
+
+
+def test_chosen_preset_is_highlighted_when_coming_back(client):
+    choose_topic(client, "History")
+    page = client.get("/").get_data(as_text=True)
+    assert page.count("choice selected") == 1
+    selected = page.index("choice selected")
+    assert page.rfind('value="History"', 0, selected) > page.rfind('value="Geography"', 0, selected)
+
+
+def test_custom_topic_is_refilled_when_coming_back(client):
+    choose_topic(client, "Volcanoes")
+    assert 'value="Volcanoes"' in client.get("/").get_data(as_text=True)
+
+
+# ---- level page ----------------------------------------------------------
+
+
+def test_level_page_needs_a_topic_first(client):
+    response = client.get("/level")
+    assert response.status_code == 302 and response.headers["Location"] == "/"
+
+
+def test_level_page_shows_topic_and_each_level(client):
+    choose_topic(client, "Volcanoes")
+    page = client.get("/level").get_data(as_text=True)
+    assert "Volcanoes" in page
+    for key, cfg in LEVELS.items():
+        assert f'value="{key}"' in page
+        assert f"Win with {needed_to_pass(key)} of {cfg['num_questions']} correct" in page
+
+
+@pytest.mark.parametrize("level", ["easy", "Medium", "HARD"])
+def test_good_level_is_saved_and_goes_to_start(client, level):
+    choose_topic(client)
+    response = client.post("/level", data={"level": level})
+    assert response.status_code == 302 and response.headers["Location"] == "/start"
+    with client.session_transaction() as session:
+        assert session["level"] == level.lower()
+
+
+@pytest.mark.parametrize("level", ["", "expert", "1"])
+def test_bad_level_shows_error(client, level):
+    choose_topic(client)
+    response = client.post("/level", data={"level": level})
+    assert response.status_code == 400
+    assert "Please choose Easy, Medium or Hard" in response.get_data(as_text=True)
+
+
+def test_choosing_a_level_without_a_topic_goes_back(client):
+    response = client.post("/level", data={"level": "easy"})
+    assert response.status_code == 302 and response.headers["Location"] == "/"
+
+
+# ---- start (placeholder until the quiz page exists) ----------------------
+
+
+def test_start_needs_topic_and_level(client):
+    assert client.get("/start").headers["Location"] == "/"
+    choose_topic(client)
+    assert client.get("/start").headers["Location"] == "/level"
+
+
+def test_start_confirms_the_choices(client):
+    choose_topic(client, "Volcanoes")
+    client.post("/level", data={"level": "hard"})
+    page = client.get("/start").get_data(as_text=True)
+    assert "Volcanoes" in page and "Hard" in page
