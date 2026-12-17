@@ -4,6 +4,7 @@ import re
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from app.config import LEVELS, MAX_TOPIC_LENGTH
+from app.errors import QuizValidationError
 
 # Options that make a multiple-choice question ambiguous or lazy.
 BANNED_OPTIONS = {
@@ -16,11 +17,6 @@ BANNED_OPTIONS = {
 
 # Letters, digits, spaces and a few harmless symbols (so "C++" or "World War II" still work).
 TOPIC_PATTERN = re.compile(r"^[\w\s\-'&+#.,()]+$")
-
-
-class QuizValidationError(ValueError):
-    """Raised when the AI's output can't be used. The message is readable enough
-    to send back to the model when retrying (Phase 2)."""
 
 
 def _normalise(text: str) -> str:
@@ -146,7 +142,8 @@ def _describe_errors(err: ValidationError) -> str:
     lines = []
     for e in err.errors():
         where = ".".join(str(part) for part in e["loc"])
-        lines.append(f"{where}: {e['msg']}")
+        message = e["msg"].removeprefix("Value error, ")  # drop Pydantic's label
+        lines.append(f"{where}: {message}")
     return "; ".join(lines)
 
 

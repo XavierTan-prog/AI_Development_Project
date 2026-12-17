@@ -1,0 +1,145 @@
+"""Everything about errors in one place: the game's exception types, how Groq's
+errors are sorted into temporary or permanent, and how long to wait before
+retrying.
+
+The exceptions form two families:
+    ValueError
+    └── QuizValidationError     the AI's output was unusable (retry with feedback)
+    QuizGenerationError         no quiz could be made, and retrying won't help
+    └── TemporaryAPIError       an API failure that may clear up (wait, then retry)
+"""
+import random
+import re
+
+import groq
+
+from app.config import BACKOFF_BASE, MAX_RETRY_WAIT, REQUEST_TIMEOUT
+
+
+class QuizValidationError(ValueError):
+    """Raised when the AI's output can't be used. The message is readable enough
+    to send back to the model when retrying."""
+
+
+class QuizGenerationError(Exception):
+    """Raised when a quiz can't be produced (API problem or unusable output).
+    A plain QuizGenerationError is permanent: retrying won't help."""
+
+
+class TemporaryAPIError(QuizGenerationError):
+    """An API failure that may go away on its own (rate limit, timeout, network
+    or server error), so it's worth retrying.
+
+    Attributes:
+        retry_after: Seconds Groq asked us to wait, or None if it didn't say.
+    """
+
+    def __init__(self, message: str, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def translate_groq_error(err: groq.APIError, model: str) -> QuizGenerationError:
+    """Turn an error from the Groq SDK into one of the game's own errors.
+
+    Errors are sorted into two kinds:
+      - Temporary (rate limit, timeout, network, Groq server error): returned
+        as TemporaryAPIError, so generate_quiz() waits and retries.
+      - Permanent (bad API key, unknown model, no permission, bad request,
+        anything unexpected): returned as QuizGenerationError, because
+        retrying can't fix them.
+
+    The order of the checks matters: the specific Groq error types are
+    subclasses of the general ones checked last.
+
+    Args:
+        err: The error the Groq SDK raised.
+        model: The model name that was requested, for the error message.
+
+    Returns:
+        The error to raise in its place (use "raise ... from err" to keep
+        the original for debugging).
+    """
+    if isinstance(err, groq.RateLimitError):
+        return TemporaryAPIError("Groq rate limit reached (429).", retry_after=retry_after_seconds(err))
+    if isinstance(err, groq.APITimeoutError):
+        return TemporaryAPIError(f"Groq took longer than {REQUEST_TIMEOUT}s to reply.")
+    if isinstance(err, groq.APIConnectionError):
+        return TemporaryAPIError("Couldn't connect to Groq. Check your internet connection.")
+    if isinstance(err, groq.InternalServerError):
+        return TemporaryAPIError(f"Groq server error ({err.status_code}).")
+    if isinstance(err, groq.AuthenticationError):
+        return QuizGenerationError("Groq rejected the API key. Check GROQ_API_KEY in .env.")
+    if isinstance(err, groq.NotFoundError):
+        return QuizGenerationError(f'Groq doesn\'t recognise the model "{model}". Check GROQ_MODEL in .env.')
+    if isinstance(err, groq.APIStatusError):  # 400 bad request, 403 permission denied, etc.
+        return QuizGenerationError(f"Groq refused the request ({err.status_code}): {err.message}")
+    return QuizGenerationError(f"Unexpected error from Groq: {err}")
+
+
+def retry_after_seconds(err: groq.APIStatusError) -> float | None:
+    """Work out how long Groq wants us to wait after a 429.
+
+    Reads the "retry-after" response header first. If it's missing, falls
+    back to the wait time in the error message, e.g. "Please try again in
+    5.289s" or "try again in 1m30s".
+
+    Args:
+        err: The RateLimitError Groq raised.
+
+    Returns:
+        The wait in seconds, or None if Groq didn't say.
+    """
+    header = err.response.headers.get("retry-after")
+    if header:
+        try:
+            return float(header)
+        except ValueError:
+            pass
+    match = re.search(r"try again in (?:(\d+)h)?(?:(\d+)m)?([\d.]+)s", str(err))
+    if match:
+        hours, minutes, seconds = match.groups()
+        return int(hours or 0) * 3600 + int(minutes or 0) * 60 + float(seconds)
+    return None
+
+
+def backoff_delay(attempt: int) -> float:
+    """Exponential backoff: how long to wait after attempt number `attempt` failed.
+
+    Waits BACKOFF_BASE, then double, then double again (1s, 2s, 4s by default),
+    plus up to half a second of randomness so many players retrying at once
+    don't all hit the API at the same moment.
+
+    Args:
+        attempt: The attempt that just failed (1 for the first try).
+
+    Returns:
+        Seconds to wait.
+    """
+    return BACKOFF_BASE * 2 ** (attempt - 1) + random.uniform(0, 0.5)
+
+
+def seconds_to_wait(err: TemporaryAPIError, attempt: int) -> float:
+    """Decide how long to wait before retrying after a temporary API error.
+
+    Uses the wait Groq asked for if it gave one, otherwise exponential backoff.
+    If Groq asks for longer than MAX_RETRY_WAIT (for example because the daily
+    limit is used up), waiting isn't worth it, so this gives up instead.
+
+    Args:
+        err: The TemporaryAPIError from the failed attempt.
+        attempt: The attempt that just failed (1 for the first try).
+
+    Returns:
+        Seconds to wait before the next attempt.
+
+    Raises:
+        QuizGenerationError: If the wait would be longer than MAX_RETRY_WAIT.
+    """
+    wait = err.retry_after if err.retry_after is not None else backoff_delay(attempt)
+    if wait > MAX_RETRY_WAIT:
+        raise QuizGenerationError(
+            f"{err} Groq asks us to wait {wait:.0f}s, longer than the {MAX_RETRY_WAIT}s limit "
+            "(the daily limit may be used up)."
+        ) from err
+    return wait
