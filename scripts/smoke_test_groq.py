@@ -5,7 +5,7 @@ from groq import Groq
 load_dotenv()
 client = Groq(api_key=os.environ["GROQ_API_KEY"])
 resp = client.chat.completions.create(
-    model="qwen/qwen3.8-27b",
+    model=os.environ["GROQ_MODEL"],
     messages=[{"role": "user", "content":
         'Reply in JSON: {"question": "...", "options": ["a","b","c","d"], "answer_index": 0}'}],
     response_format={"type": "json_object"},
