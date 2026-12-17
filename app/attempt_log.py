@@ -18,7 +18,7 @@ import os
 import uuid
 from datetime import datetime, timezone
 
-from app.config import LOG_FILE, LOG_REPLY_CHARS, TEMPERATURE
+from app.config import LEVELS, LOG_FILE, LOG_REPLY_CHARS, REASONING_EFFORT, TEMPERATURE
 
 logger = logging.getLogger(__name__)
 
@@ -39,14 +39,18 @@ def _usage_dict(usage) -> dict | None:
         usage: response.usage from Groq (or None if it wasn't given).
 
     Returns:
-        {"prompt_tokens", "completion_tokens", "total_tokens"}, or None.
+        {"prompt_tokens", "completion_tokens", "total_tokens", "reasoning_tokens"},
+        or None. reasoning_tokens is the part of completion_tokens the model
+        spent thinking, if Groq reports it (None otherwise).
     """
     if usage is None:
         return None
+    details = getattr(usage, "completion_tokens_details", None)
     return {
         "prompt_tokens": getattr(usage, "prompt_tokens", None),
         "completion_tokens": getattr(usage, "completion_tokens", None),
         "total_tokens": getattr(usage, "total_tokens", None),
+        "reasoning_tokens": getattr(details, "reasoning_tokens", None),
     }
 
 
@@ -80,6 +84,7 @@ def log_attempt(
     wait_seconds: float | None = None,
     usage=None,
     reply: str | None = None,
+    rate_limit: dict | None = None,
 ) -> None:
     """Record one attempt to get a quiz from the AI.
 
@@ -95,6 +100,12 @@ def log_attempt(
         usage: response.usage from Groq, for the token counts.
         reply: The AI's raw reply. Only saved for validation errors, cut to
             LOG_REPLY_CHARS characters, so you can see what the model got wrong.
+        rate_limit: For a 429, which limit was hit and Groq's numbers
+            (limit, used, requested), from errors.rate_limit_details().
+
+    Each record also notes the settings in force (temperature, reasoning
+    effort and the reply cap for the level), so different settings can be
+    compared later in scripts/summarise_logs.py.
     """
     record = {
         "type": "attempt",
@@ -103,12 +114,15 @@ def log_attempt(
         "level": level,
         "model": os.getenv("GROQ_MODEL"),
         "temperature": TEMPERATURE,
+        "reasoning_effort": REASONING_EFFORT,
+        "max_completion_tokens": LEVELS.get(level, {}).get("max_completion_tokens"),
         "attempt": attempt,
         "outcome": outcome,
         "duration_ms": duration_ms,
         "error": error,
         "wait_seconds": round(wait_seconds, 2) if wait_seconds is not None else None,
         "usage": _usage_dict(usage),
+        "rate_limit": rate_limit,
     }
     if reply is not None and outcome == "validation_error":
         record["reply"] = reply[:LOG_REPLY_CHARS]

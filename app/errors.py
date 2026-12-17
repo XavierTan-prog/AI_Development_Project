@@ -43,13 +43,22 @@ class TemporaryAPIError(QuizGenerationError):
         kind: A short label for the attempt log: "rate_limited", "timeout",
             "connection_error" or "server_error".
         retry_after: Seconds Groq asked us to wait, or None if it didn't say.
+        rate_limit: For a 429, which limit was hit and the numbers Groq gave
+            (see rate_limit_details), or None.
     """
 
-    def __init__(self, message: str, kind: str, retry_after: float | None = None):
+    def __init__(self, message: str, kind: str, retry_after: float | None = None, rate_limit: dict | None = None):
         super().__init__(message)
         self.kind = kind
         self.retry_after = retry_after
+        self.rate_limit = rate_limit
 
+
+# The message sent back to the model when its reply was cut off at max_completion_tokens.
+TOO_LONG_FEEDBACK = (
+    "Your reply was too long and was cut off. Keep each question short and each "
+    "explanation to one short sentence."
+)
 
 # The message sent back to the model when Groq's JSON mode rejects its reply.
 INVALID_JSON_FEEDBACK = (
@@ -99,7 +108,14 @@ def translate_groq_error(err: groq.APIError, model: str) -> QuizGenerationError 
     if isinstance(err, groq.BadRequestError) and _error_details(err).get("code") == "json_validate_failed":
         return QuizValidationError(INVALID_JSON_FEEDBACK, reply=_error_details(err).get("failed_generation"))
     if isinstance(err, groq.RateLimitError):
-        return TemporaryAPIError("Groq rate limit reached (429).", "rate_limited", retry_after=retry_after_seconds(err))
+        details = rate_limit_details(err)
+        message = "Groq rate limit reached (429)."
+        if details:
+            message = (
+                f"Groq rate limit reached (429) on {details['limit_name']} ({details['limit_type']}): "
+                f"used {details['used']:,} of {details['limit']:,}, this request needed {details['requested']:,}."
+            )
+        return TemporaryAPIError(message, "rate_limited", retry_after=retry_after_seconds(err), rate_limit=details)
     if isinstance(err, groq.APITimeoutError):
         return TemporaryAPIError(f"Groq took longer than {REQUEST_TIMEOUT}s to reply.", "timeout")
     if isinstance(err, groq.APIConnectionError):
@@ -113,6 +129,39 @@ def translate_groq_error(err: groq.APIError, model: str) -> QuizGenerationError 
     if isinstance(err, groq.APIStatusError):  # 400 bad request, 403 permission denied, etc.
         return QuizGenerationError(f"Groq refused the request ({err.status_code}): {err.message}")
     return QuizGenerationError(f"Unexpected error from Groq: {err}")
+
+
+# Groq's 429 message, e.g. "... on tokens per minute (TPM): Limit 8000, Used 2051, Requested 6982. ..."
+_RATE_LIMIT_PATTERN = re.compile(
+    r"on (?P<name>[a-z ]+) \((?P<short>[A-Z]+)\): Limit (?P<limit>\d+), Used (?P<used>\d+), Requested (?P<requested>\d+)"
+)
+
+
+def rate_limit_details(err: groq.APIStatusError) -> dict | None:
+    """Read which limit a 429 hit, and the numbers, from Groq's error message.
+
+    Groq's message looks like "Rate limit reached for model ... on tokens per
+    minute (TPM): Limit 8000, Used 2051, Requested 6982. Please try again in 7.6s."
+    "Requested" is what Groq counted for the refused request, which shows
+    whether it counts the max_completion_tokens cap or only real usage.
+
+    Args:
+        err: The RateLimitError Groq raised.
+
+    Returns:
+        {"limit_type": "TPM", "limit_name": "tokens per minute", "limit": 8000,
+        "used": 2051, "requested": 6982}, or None if the message has no numbers.
+    """
+    match = _RATE_LIMIT_PATTERN.search(str(err))
+    if not match:
+        return None
+    return {
+        "limit_type": match["short"],
+        "limit_name": match["name"].strip(),
+        "limit": int(match["limit"]),
+        "used": int(match["used"]),
+        "requested": int(match["requested"]),
+    }
 
 
 def retry_after_seconds(err: groq.APIStatusError) -> float | None:

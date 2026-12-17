@@ -14,6 +14,7 @@ sync_api = pytest.importorskip("playwright.sync_api")
 
 from werkzeug.serving import make_server  # noqa: E402
 
+from app import config  # noqa: E402
 from app.config import LEVELS  # noqa: E402
 
 
@@ -126,3 +127,13 @@ def test_loading_spinner_turns_even_with_reduced_motion(browser, live_url, motio
     first = page.eval_on_selector(".spinner", "e => getComputedStyle(e).transform")
     page.wait_for_timeout(300)
     assert page.eval_on_selector(".spinner", "e => getComputedStyle(e).transform") != first
+
+
+@pytest.mark.parametrize("respect, expected", [(False, "shake"), (True, "none")])
+def test_effects_with_reduced_motion_follow_the_setting(browser, live_url, monkeypatch, respect, expected):
+    monkeypatch.setattr(config, "RESPECT_REDUCED_MOTION", respect)
+    page = browser.new_page(reduced_motion="reduce")  # the player's computer asks for less motion
+    start_quiz(page, live_url)
+    page.click("button[name=choice][value='2']")  # a wrong answer shakes
+    page.wait_for_selector(".option.is-wrong")
+    assert page.eval_on_selector(".option.is-wrong", "e => getComputedStyle(e).animationName") == expected

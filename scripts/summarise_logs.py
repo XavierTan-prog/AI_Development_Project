@@ -7,11 +7,17 @@ Run from the project root:
 import re
 import sys
 from collections import Counter, defaultdict
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # so "app" can be imported
 
 from app.attempt_log import read_log  # noqa: E402
+from app.config import GROQ_LIMITS  # noqa: E402
+from app.errors import TOO_LONG_FEEDBACK  # noqa: E402
+
+# Outcomes where Groq never handled the request, so it didn't use any allowance.
+NOT_HANDLED = {"rate_limited", "connection_error", "timeout"}
 
 
 def _percent(part: int, whole: int) -> str:
@@ -28,15 +34,62 @@ def _general_error(message: str) -> str:
     return re.sub(r"questions\.\d+", "questions.N", message or "")
 
 
-def summarise(records: list[dict]) -> dict:
+def _shorten(text: str | None, length: int = 160) -> str:
+    """Cut a long message (some Groq errors are thousands of characters) for printing."""
+    text = " ".join((text or "").split())
+    return text if len(text) <= length else text[: length - 1] + "…"
+
+
+def _record_date(record: dict) -> date | None:
+    """The UTC date a record was written, or None if it has no readable time."""
+    try:
+        return datetime.fromisoformat(record["time"]).astimezone(timezone.utc).date()
+    except (KeyError, ValueError):
+        return None
+
+
+def _settings_key(attempt: dict) -> tuple:
+    """The settings an attempt ran with, for comparing them. Older log lines
+    (before these were recorded) show as "not recorded"."""
+    return (
+        attempt.get("level", "?"),
+        attempt.get("reasoning_effort", "not recorded"),
+        attempt.get("max_completion_tokens", "not recorded"),
+    )
+
+
+def _by_settings(attempts: list[dict]) -> dict:
+    """For each (level, reasoning effort, reply cap): how the attempts Groq answered went."""
+    groups = defaultdict(list)
+    for a in attempts:
+        if a["outcome"] not in NOT_HANDLED:
+            groups[_settings_key(a)].append(a)
+    table = {}
+    for key, group in sorted(groups.items(), key=lambda kv: [str(part) for part in kv[0]]):
+        completion = [(a.get("usage") or {}).get("completion_tokens") for a in group]
+        completion = [c for c in completion if c]
+        table[key] = {
+            "attempts": len(group),
+            "ok": sum(a["outcome"] == "ok" for a in group),
+            "cut_off": sum(a.get("error") == TOO_LONG_FEEDBACK for a in group),
+            "avg_completion_tokens": sum(completion) / len(completion) if completion else None,
+        }
+    return table
+
+
+def summarise(records: list[dict], today: date | None = None) -> dict:
     """Work out the headline numbers from the log records.
 
     Args:
         records: Records from app.attempt_log.read_log().
+        today: The day to total usage for (UTC); defaults to today. Groq's
+            daily limits may reset at a different time, so treat the daily
+            totals as a guide.
 
     Returns:
         A dict of results; see print_summary() for what each one means.
     """
+    today = today or datetime.now(timezone.utc).date()
     attempts = [r for r in records if r.get("type") == "attempt"]
     results = [r for r in records if r.get("type") == "result"]
 
@@ -66,6 +119,16 @@ def summarise(records: list[dict]) -> dict:
         "fallback_reasons": Counter(r.get("fallback_reason") for r in results if r["source"] == "fallback"),
         "avg_tokens_by_level": {lvl: sum(t) / len(t) for lvl, t in tokens_by_level.items()},
         "models": Counter(r.get("model") for r in results),
+        "today": today,
+        "requests_today": sum(a["outcome"] not in NOT_HANDLED and _record_date(a) == today for a in attempts),
+        "tokens_today": sum(
+            (a.get("usage") or {}).get("total_tokens") or 0 for a in attempts if _record_date(a) == today
+        ),
+        "rate_limits": [a["rate_limit"] for a in attempts if a.get("rate_limit")],
+        "rate_limited_without_details": sum(
+            a["outcome"] == "rate_limited" and not a.get("rate_limit") for a in attempts
+        ),
+        "by_settings": _by_settings(attempts),
     }
 
 
@@ -87,18 +150,43 @@ def print_summary(s: dict) -> None:
     if s["validation_errors"]:
         print("\nMost common validation errors:")
         for message, n in s["validation_errors"].most_common(5):
-            print(f"  {n} × {message}")
+            print(f"  {n} × {_shorten(message)}")
 
     if s["fallback_reasons"]:
         print("\nWhy the fallback was used:")
         for reason, n in s["fallback_reasons"].most_common(5):
-            print(f"  {n} × {reason}")
+            print(f"  {n} × {_shorten(reason)}")
 
     if s["avg_tokens_by_level"]:
         print("\nAverage tokens per quiz (all attempts):")
         for level in ("easy", "medium", "hard"):
             if level in s["avg_tokens_by_level"]:
                 print(f"  {level:<7} {s['avg_tokens_by_level'][level]:,.0f}")
+
+    print(f"\nToday ({s['today']}, UTC) against Groq's daily limits:")
+    print(f"  requests  {s['requests_today']:>7,} of {GROQ_LIMITS['requests_per_day']:,}")
+    print(f"  tokens    {s['tokens_today']:>7,} of {GROQ_LIMITS['tokens_per_day']:,}")
+
+    if s["rate_limits"] or s["rate_limited_without_details"]:
+        print("\nRate limits hit (429):")
+        by_type = defaultdict(list)
+        for details in s["rate_limits"]:
+            by_type[f"{details['limit_name']} ({details['limit_type']})"].append(details)
+        for name, hits in by_type.items():
+            used = sum(h["used"] for h in hits) / len(hits)
+            requested = sum(h["requested"] for h in hits) / len(hits)
+            print(f"  {len(hits)} × {name}: limit {hits[0]['limit']:,}, "
+                  f"on average {used:,.0f} already used and {requested:,.0f} requested")
+        if s["rate_limited_without_details"]:
+            print(f"  {s['rate_limited_without_details']} × no details recorded (older log lines)")
+
+    if s["by_settings"]:
+        print("\nBy settings (attempts Groq answered):")
+        print(f"  {'level':<7} {'reasoning':<13} {'reply cap':<13} {'attempts':>8} {'valid':>12} {'cut off':>8} {'avg reply':>10}")
+        for (level, effort, cap), row in s["by_settings"].items():
+            avg = f"{row['avg_completion_tokens']:,.0f}" if row["avg_completion_tokens"] else "-"
+            print(f"  {level:<7} {str(effort):<13} {str(cap):<13} {row['attempts']:>8} "
+                  f"{_percent(row['ok'], row['attempts']):>12} {row['cut_off']:>8} {avg:>10}")
 
 
 def main() -> int:

@@ -15,8 +15,10 @@ from app.quiz_generator import (
     shuffle_options,
 )
 from app.validators import validate_quiz
+from app.config import LEVELS
 from app.quiz_generator import SYSTEM_PROMPT
 from conftest import (
+    CutOff,
     FakeGroq,
     connection_error,
     invalid_json_error,
@@ -189,3 +191,49 @@ def test_invalid_json_three_times_falls_back(waits):
 def test_prompt_asks_for_plain_text_maths_and_short_explanations():
     assert "Do not use LaTeX" in SYSTEM_PROMPT
     assert "Do not show your working" in SYSTEM_PROMPT
+
+
+# ---- token settings sent to Groq -----------------------------------------
+
+
+@pytest.mark.parametrize("level", list(LEVELS))
+def test_reply_cap_for_each_level_is_sent(level, waits):
+    client = FakeGroq(quiz_json(LEVELS[level]["num_questions"]))
+    generate_quiz("Plants", level, client=client, sleep=waits.sleep)
+    assert client.requests[0]["max_completion_tokens"] == LEVELS[level]["max_completion_tokens"]
+
+
+def test_reasoning_none_sends_no_format(monkeypatch, waits):
+    monkeypatch.setattr("app.quiz_generator.REASONING_EFFORT", "none")
+    client = FakeGroq(GOOD)
+    easy_quiz(client, waits)
+    assert client.requests[0]["reasoning_effort"] == "none"
+    assert "reasoning_format" not in client.requests[0]
+
+
+def test_reasoning_on_hides_the_reasoning(monkeypatch, waits):
+    monkeypatch.setattr("app.quiz_generator.REASONING_EFFORT", "low")
+    client = FakeGroq(GOOD)
+    easy_quiz(client, waits)
+    assert client.requests[0]["reasoning_effort"] == "low"
+    assert client.requests[0]["reasoning_format"] == "hidden"  # Groq requires this in JSON mode
+
+
+def test_reasoning_left_to_groq(monkeypatch, waits):
+    monkeypatch.setattr("app.quiz_generator.REASONING_EFFORT", None)
+    client = FakeGroq(GOOD)
+    easy_quiz(client, waits)
+    assert "reasoning_effort" not in client.requests[0] and "reasoning_format" not in client.requests[0]
+
+
+def test_cut_off_reply_is_retried_asking_for_less(waits):
+    client = FakeGroq(CutOff(GOOD[:300]), GOOD)
+    quiz = easy_quiz(client, waits)
+    assert quiz.source == "ai" and client.calls == 2
+    assert "too long and was cut off" in client.user_prompt(1)
+
+
+def test_cut_off_even_if_the_text_happens_to_parse(waits):
+    client = FakeGroq(CutOff(GOOD), GOOD)  # finish_reason "length" alone is enough
+    easy_quiz(client, waits)
+    assert client.calls == 2

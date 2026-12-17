@@ -17,6 +17,7 @@ import logging
 
 from flask import Blueprint, jsonify, redirect, render_template, request, session, url_for
 
+from app import config
 from app.config import LEVELS, MAX_TOPIC_LENGTH, PRESET_TOPICS
 from app.errors import QuizGenerationError
 from app.game_state import NO_ANSWER, Game, format_duration, games, needed_to_pass
@@ -25,6 +26,12 @@ from app.validators import clean_topic
 
 bp = Blueprint("game", __name__)
 logger = logging.getLogger(__name__)
+
+
+@bp.app_context_processor
+def page_settings() -> dict:
+    """Settings every page's template can use (read on each request, so tests can change them)."""
+    return {"respect_reduced_motion": config.RESPECT_REDUCED_MOTION}
 
 
 @bp.app_template_filter("duration")

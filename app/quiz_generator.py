@@ -17,8 +17,9 @@ from dotenv import load_dotenv
 from groq import Groq
 
 from app.attempt_log import log_attempt, log_result, new_run_id
-from app.config import LEVELS, MAX_ATTEMPTS, REQUEST_TIMEOUT, TEMPERATURE
+from app.config import LEVELS, MAX_ATTEMPTS, REASONING_EFFORT, REQUEST_TIMEOUT, TEMPERATURE
 from app.errors import (
+    TOO_LONG_FEEDBACK,
     QuizGenerationError,
     QuizValidationError,
     TemporaryAPIError,
@@ -35,10 +36,11 @@ logger = logging.getLogger(__name__)
 MAX_FEEDBACK_LENGTH = 500
 
 class ModelReply(NamedTuple):
-    """What call_model() returns: the reply text and Groq's token counts."""
+    """What call_model() returns: the reply text, Groq's token counts and why the reply ended."""
 
     text: str
     usage: object | None  # response.usage from Groq: prompt, completion and total tokens
+    finish_reason: str | None = None  # "stop" normally; "length" if cut off at max_completion_tokens
 
 
 SYSTEM_PROMPT = """You write multiple-choice questions for an educational quiz game.
@@ -117,11 +119,14 @@ def get_client() -> Groq:
     return Groq(api_key=api_key, max_retries=0, timeout=REQUEST_TIMEOUT)
 
 
-def call_model(messages: list[dict], client: Groq) -> ModelReply:
+def call_model(messages: list[dict], client: Groq, max_completion_tokens: int | None = None) -> ModelReply:
     """Send the messages to the Groq model and return its raw reply.
 
     Uses the model named in GROQ_MODEL, JSON mode (so the reply should be a
-    JSON object) and TEMPERATURE from config.py.
+    JSON object), and TEMPERATURE and REASONING_EFFORT from config.py. When
+    reasoning is switched on, reasoning_format is set to "hidden": Groq
+    requires "hidden" or "parsed" in JSON mode, and the game only needs the
+    final answer (the reasoning still counts towards the tokens used).
 
     Any Groq error is passed to errors.translate_groq_error(), which sorts it
     into temporary (worth retrying) or permanent, or, if the model's reply
@@ -130,10 +135,12 @@ def call_model(messages: list[dict], client: Groq) -> ModelReply:
     Args:
         messages: The chat messages from build_messages().
         client: The Groq client from get_client() (or a fake one in tests).
+        max_completion_tokens: The longest reply allowed (the level's cap
+            from config.py), or None for Groq's default.
 
     Returns:
         A ModelReply: the reply text exactly as the model sent it (not yet
-        parsed) and the token usage for the attempt log.
+        parsed), the token usage for the attempt log, and the finish reason.
 
     Raises:
         TemporaryAPIError: For failures worth retrying.
@@ -143,16 +150,25 @@ def call_model(messages: list[dict], client: Groq) -> ModelReply:
     model = os.getenv("GROQ_MODEL")
     if not model:
         raise QuizGenerationError("GROQ_MODEL is missing. Add it to your .env file.")
+    options = {}
+    if max_completion_tokens is not None:
+        options["max_completion_tokens"] = max_completion_tokens
+    if REASONING_EFFORT is not None:
+        options["reasoning_effort"] = REASONING_EFFORT
+        if REASONING_EFFORT != "none":
+            options["reasoning_format"] = "hidden"
     try:
         response = client.chat.completions.create(
             model=model,
             messages=messages,
             response_format={"type": "json_object"},
             temperature=TEMPERATURE,
+            **options,
         )
     except groq.APIError as err:  # every error the Groq SDK can raise
         raise translate_groq_error(err, model) from err
-    return ModelReply(response.choices[0].message.content or "", getattr(response, "usage", None))
+    choice = response.choices[0]
+    return ModelReply(choice.message.content or "", getattr(response, "usage", None), getattr(choice, "finish_reason", None))
 
 
 def parse_response(text: str) -> dict:
@@ -247,7 +263,9 @@ def _generate_with_ai(topic: str, level: str, client: Groq | None, sleep, run_id
             )
 
         try:
-            reply = call_model(build_messages(topic, level, feedback), client)
+            reply = call_model(build_messages(topic, level, feedback), client, LEVELS[level]["max_completion_tokens"])
+            if reply.finish_reason == "length":  # cut off at the cap: the JSON is incomplete
+                raise QuizValidationError(TOO_LONG_FEEDBACK)
             quiz = validate_quiz(parse_response(reply.text), topic, level)
 
         except QuizValidationError as err:
@@ -261,14 +279,14 @@ def _generate_with_ai(topic: str, level: str, client: Groq | None, sleep, run_id
         except TemporaryAPIError as err:
             last_problem = str(err)
             if attempt == MAX_ATTEMPTS:
-                log(err.kind, error=str(err))
+                log(err.kind, error=str(err), rate_limit=err.rate_limit)
                 break
             try:
                 wait = seconds_to_wait(err, attempt)
             except QuizGenerationError as too_long:  # Groq wants us to wait too long
-                log(err.kind, error=str(too_long))
+                log(err.kind, error=str(too_long), rate_limit=err.rate_limit)
                 raise
-            log(err.kind, error=str(err), wait_seconds=wait)
+            log(err.kind, error=str(err), wait_seconds=wait, rate_limit=err.rate_limit)
             logger.warning("Attempt %d/%d: %s Retrying in %.1fs.", attempt, MAX_ATTEMPTS, err, wait)
             sleep(wait)
             continue

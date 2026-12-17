@@ -11,8 +11,8 @@ from app.errors import (
     seconds_to_wait,
     translate_groq_error,
 )
-from app.errors import QuizValidationError
-from conftest import connection_error, invalid_json_error, status_error, timeout_error
+from app.errors import QuizValidationError, rate_limit_details
+from conftest import connection_error, invalid_json_error, rate_limit_error, status_error, timeout_error
 
 # ---- translate_groq_error ------------------------------------------------
 
@@ -115,3 +115,28 @@ def test_other_400s_are_still_permanent():
     body = {"error": {"code": "invalid_value", "message": "bad"}}
     result = translate_groq_error(status_error(groq.BadRequestError, 400, "bad", body=body), "m")
     assert isinstance(result, QuizGenerationError) and not isinstance(result, TemporaryAPIError)
+
+
+# ---- 429 details -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "limit_type, name",
+    [("TPM", "tokens per minute"), ("RPM", "requests per minute"), ("TPD", "tokens per day"), ("RPD", "requests per day")],
+)
+def test_rate_limit_details_are_read(limit_type, name):
+    err = rate_limit_error(limit_type, limit=8000, used=2051, requested=6982)
+    assert rate_limit_details(err) == {
+        "limit_type": limit_type, "limit_name": name, "limit": 8000, "used": 2051, "requested": 6982,
+    }
+
+
+def test_rate_limit_without_numbers_has_no_details():
+    assert rate_limit_details(status_error(groq.RateLimitError, 429, "slow down")) is None
+
+
+def test_rate_limit_error_carries_details_and_explains_them():
+    result = translate_groq_error(rate_limit_error(used=2051, requested=6982), "m")
+    assert result.rate_limit["requested"] == 6982
+    assert "tokens per minute (TPM): used 2,051 of 8,000, this request needed 6,982" in str(result)
+    assert result.retry_after == 3

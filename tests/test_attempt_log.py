@@ -4,7 +4,8 @@ import groq
 from app.attempt_log import read_log
 from app.config import LOG_REPLY_CHARS
 from app.quiz_generator import generate_quiz
-from conftest import FakeGroq, invalid_json_error, make_question, quiz_json, status_error
+from app.config import LEVELS, REASONING_EFFORT
+from conftest import CutOff, FakeGroq, invalid_json_error, make_question, quiz_json, rate_limit_error, status_error
 
 GOOD = quiz_json(5)
 BAD = quiz_json(5, first=make_question(0, answer_index=7))
@@ -77,3 +78,31 @@ def test_invalid_json_logs_what_the_model_wrote(waits):
     failed = read_log()[0]
     assert failed["outcome"] == "validation_error" and "not valid JSON" in failed["error"]
     assert failed["reply"].startswith('{"questions"')
+
+
+def test_settings_are_logged(waits):
+    run(FakeGroq(GOOD), waits)
+    attempt = read_log()[0]
+    assert attempt["reasoning_effort"] == REASONING_EFFORT  # whatever config.py is set to
+    assert attempt["max_completion_tokens"] == LEVELS["easy"]["max_completion_tokens"]
+
+
+def test_reasoning_tokens_are_logged(waits):
+    run(FakeGroq(GOOD, tokens=1500, reasoning_tokens=400), waits)
+    assert read_log()[0]["usage"]["reasoning_tokens"] == 400
+
+
+def test_rate_limit_details_are_logged(waits):
+    run(FakeGroq(rate_limit_error(used=2051, requested=6982), GOOD), waits)
+    limited = read_log()[0]
+    assert limited["outcome"] == "rate_limited"
+    assert limited["rate_limit"] == {
+        "limit_type": "TPM", "limit_name": "tokens per minute", "limit": 8000, "used": 2051, "requested": 6982,
+    }
+
+
+def test_cut_off_reply_is_logged_with_its_tokens(waits):
+    run(FakeGroq(CutOff(GOOD[:200]), GOOD, tokens=1400), waits)
+    cut = read_log()[0]
+    assert cut["outcome"] == "validation_error" and "cut off" in cut["error"]
+    assert cut["usage"]["total_tokens"] == 1400 and cut["reply"] == GOOD[:200]

@@ -60,18 +60,35 @@ def timeout_error():
     return groq.APITimeoutError(request=REQUEST)
 
 
+class CutOff(str):
+    """A reply that Groq stopped at max_completion_tokens (finish_reason "length").
+    Use it in FakeGroq's outcomes like a normal string reply."""
+
+
+def rate_limit_error(limit_type="TPM", limit=8000, used=2051, requested=6982, retry_after="3"):
+    """A 429 with the details Groq puts in its message."""
+    names = {"TPM": "tokens per minute", "RPM": "requests per minute", "TPD": "tokens per day", "RPD": "requests per day"}
+    message = (
+        "Error code: 429 - {'error': {'message': 'Rate limit reached for model `qwen/qwen3.8-27b` in organization "
+        f"`org_test` service tier `on_demand` on {names[limit_type]} ({limit_type}): Limit {limit}, Used {used}, "
+        f"Requested {requested}. Please try again in {retry_after}s.', 'type': 'tokens', 'code': 'rate_limit_exceeded'}}}}"
+    )
+    return status_error(groq.RateLimitError, 429, message, headers={"retry-after": retry_after})
+
+
 class FakeGroq:
     """Stands in for the Groq client.
 
-    Give it the outcomes in order: a string is returned as the reply text,
-    an exception is raised. It records each request so tests can check
-    the prompts that were sent.
+    Give it the outcomes in order: a string is returned as the reply text
+    (a CutOff string as a reply cut off at the length cap), an exception is
+    raised. It records each request so tests can check what was sent.
     """
 
-    def __init__(self, *outcomes, tokens: int = 1000):
+    def __init__(self, *outcomes, tokens: int = 1000, reasoning_tokens: int | None = None):
         self.outcomes = list(outcomes)
         self.requests = []
         self.tokens = tokens
+        self.reasoning_tokens = reasoning_tokens
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
     def _create(self, **kwargs):
@@ -81,8 +98,15 @@ class FakeGroq:
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, Exception):
             raise outcome
-        usage = SimpleNamespace(prompt_tokens=200, completion_tokens=self.tokens - 200, total_tokens=self.tokens)
-        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=outcome))], usage=usage)
+        usage = SimpleNamespace(
+            prompt_tokens=200,
+            completion_tokens=self.tokens - 200,
+            total_tokens=self.tokens,
+            completion_tokens_details=SimpleNamespace(reasoning_tokens=self.reasoning_tokens),
+        )
+        finish_reason = "length" if isinstance(outcome, CutOff) else "stop"
+        choice = SimpleNamespace(message=SimpleNamespace(content=str(outcome)), finish_reason=finish_reason)
+        return SimpleNamespace(choices=[choice], usage=usage)
 
     @property
     def calls(self) -> int:

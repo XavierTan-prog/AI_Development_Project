@@ -2,6 +2,7 @@
 (The client fixture is in conftest.py; it fakes quiz generation.)"""
 import pytest
 
+from app import config
 from app.config import LEVELS, PRESET_TOPICS
 from app.game_state import needed_to_pass
 
@@ -117,3 +118,16 @@ def test_bad_level_shows_error(client, level):
 def test_choosing_a_level_without_a_topic_goes_back(client):
     response = client.post("/level", data={"level": "easy"})
     assert response.status_code == 302 and response.headers["Location"] == "/"
+
+
+# ---- reduced-motion switch -------------------------------------------------
+
+
+def test_effects_play_for_everyone_by_default(client, monkeypatch):
+    monkeypatch.setattr(config, "RESPECT_REDUCED_MOTION", False)
+    assert "<body>" in client.get("/").get_data(as_text=True)
+
+
+def test_reduced_motion_can_be_respected(client, monkeypatch):
+    monkeypatch.setattr(config, "RESPECT_REDUCED_MOTION", True)
+    assert '<body class="respect-reduced-motion">' in client.get("/").get_data(as_text=True)

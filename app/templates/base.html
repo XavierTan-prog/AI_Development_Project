@@ -6,7 +6,8 @@
   <title>{% block title %}{% endblock %} · PromptPop</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
 </head>
-<body>
+{# The class switches on the reduced-motion rules in styles.css (config.RESPECT_REDUCED_MOTION). #}
+<body{% if respect_reduced_motion %} class="respect-reduced-motion"{% endif %}>
   <header class="site-header">
     <a class="logo" href="{{ url_for('game.topic') }}">Prompt<span>Pop</span></a>
     <p class="tagline">AI-made quizzes on anything you like</p>

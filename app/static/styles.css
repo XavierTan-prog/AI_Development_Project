@@ -374,13 +374,18 @@ button.option:hover { transform: translateY(-2px); border-color: var(--brand); }
   100% { opacity: 0; transform: translateY(105vh) rotate(calc(var(--spin) + 540deg)); }
 }
 
-/* Players who ask their system for less motion (e.g. Windows "Animation effects"
-   turned off) get no decorative animations. The loading spinner keeps turning,
-   more slowly, because it tells the player the game is still working. */
+/* Reduced motion. These rules only apply when RESPECT_REDUCED_MOTION is True in
+   app/config.py (which adds the "respect-reduced-motion" class to <body>) AND the
+   player's computer asks for less motion (e.g. Windows "Animation effects" off).
+   The loading spinner keeps turning, more slowly, because it tells the player the
+   game is still working. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
-  .spinner { animation: spin 1.6s linear infinite !important; }
-  .confetti { display: none; }
+  .respect-reduced-motion *, .respect-reduced-motion *::before, .respect-reduced-motion *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .respect-reduced-motion .spinner { animation: spin 1.6s linear infinite !important; }
+  .respect-reduced-motion .confetti { display: none; }
 }
 
 @media (max-width: 480px) {
