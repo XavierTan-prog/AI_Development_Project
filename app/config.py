@@ -1,3 +1,5 @@
+from pathlib import Path
+
 LEVELS = {
     "easy":   {"num_questions": 5,  "pass_mark": 0.6, "guidance": "basic recall of well-known facts"},
     "medium": {"num_questions": 8,  "pass_mark": 0.7, "guidance": "understanding and simple application"},
@@ -11,7 +13,13 @@ MAX_ATTEMPTS = 3        # total tries per quiz: the first try plus up to 2 retri
 MAX_RETRY_WAIT = 30     # seconds; if Groq asks us to wait longer than this, give up instead
 BACKOFF_BASE = 1.0      # seconds; waits grow 1s, 2s, 4s... when Groq gives no wait time
 REQUEST_TIMEOUT = 60    # seconds before a single Groq request counts as failed
+TEMPERATURE = 0.7       # higher = more varied quizzes between rounds, lower = more predictable
 
 # Fallback question bank (Phase 2): used when the AI can't produce a quiz.
 # Custom topics with no pool of their own use the general pool.
 FALLBACK_GENERAL_TOPIC = "General Knowledge"
+
+# Attempt log (Phase 2): one JSON line per AI attempt and per finished quiz.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+LOG_FILE = PROJECT_ROOT / "logs" / "quiz_attempts.jsonl"
+LOG_REPLY_CHARS = 2000  # how much of a rejected AI reply to keep in the log

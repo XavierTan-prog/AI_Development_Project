@@ -31,11 +31,14 @@ class TemporaryAPIError(QuizGenerationError):
     or server error), so it's worth retrying.
 
     Attributes:
+        kind: A short label for the attempt log: "rate_limited", "timeout",
+            "connection_error" or "server_error".
         retry_after: Seconds Groq asked us to wait, or None if it didn't say.
     """
 
-    def __init__(self, message: str, retry_after: float | None = None):
+    def __init__(self, message: str, kind: str, retry_after: float | None = None):
         super().__init__(message)
+        self.kind = kind
         self.retry_after = retry_after
 
 
@@ -61,13 +64,13 @@ def translate_groq_error(err: groq.APIError, model: str) -> QuizGenerationError:
         the original for debugging).
     """
     if isinstance(err, groq.RateLimitError):
-        return TemporaryAPIError("Groq rate limit reached (429).", retry_after=retry_after_seconds(err))
+        return TemporaryAPIError("Groq rate limit reached (429).", "rate_limited", retry_after=retry_after_seconds(err))
     if isinstance(err, groq.APITimeoutError):
-        return TemporaryAPIError(f"Groq took longer than {REQUEST_TIMEOUT}s to reply.")
+        return TemporaryAPIError(f"Groq took longer than {REQUEST_TIMEOUT}s to reply.", "timeout")
     if isinstance(err, groq.APIConnectionError):
-        return TemporaryAPIError("Couldn't connect to Groq. Check your internet connection.")
+        return TemporaryAPIError("Couldn't connect to Groq. Check your internet connection.", "connection_error")
     if isinstance(err, groq.InternalServerError):
-        return TemporaryAPIError(f"Groq server error ({err.status_code}).")
+        return TemporaryAPIError(f"Groq server error ({err.status_code}).", "server_error")
     if isinstance(err, groq.AuthenticationError):
         return QuizGenerationError("Groq rejected the API key. Check GROQ_API_KEY in .env.")
     if isinstance(err, groq.NotFoundError):

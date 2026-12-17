@@ -1,0 +1,99 @@
+"""Tests for app/errors.py: sorting Groq's errors and deciding how long to wait."""
+import groq
+import pytest
+
+from app.config import BACKOFF_BASE, MAX_RETRY_WAIT
+from app.errors import (
+    QuizGenerationError,
+    TemporaryAPIError,
+    backoff_delay,
+    retry_after_seconds,
+    seconds_to_wait,
+    translate_groq_error,
+)
+from conftest import connection_error, status_error, timeout_error
+
+# ---- translate_groq_error ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "make_error, kind",
+    [
+        (lambda: status_error(groq.RateLimitError, 429), "rate_limited"),
+        (timeout_error, "timeout"),
+        (connection_error, "connection_error"),
+        (lambda: status_error(groq.InternalServerError, 500), "server_error"),
+        (lambda: status_error(groq.InternalServerError, 503), "server_error"),
+    ],
+)
+def test_temporary_errors(make_error, kind):
+    result = translate_groq_error(make_error(), "test-model")
+    assert isinstance(result, TemporaryAPIError)
+    assert result.kind == kind
+
+
+@pytest.mark.parametrize(
+    "make_error, message",
+    [
+        (lambda: status_error(groq.AuthenticationError, 401), "GROQ_API_KEY"),
+        (lambda: status_error(groq.NotFoundError, 404), 'model "test-model"'),
+        (lambda: status_error(groq.BadRequestError, 400, "bad input"), "refused the request"),
+        (lambda: status_error(groq.PermissionDeniedError, 403), "refused the request"),
+    ],
+)
+def test_permanent_errors(make_error, message):
+    result = translate_groq_error(make_error(), "test-model")
+    assert isinstance(result, QuizGenerationError)
+    assert not isinstance(result, TemporaryAPIError)  # must not be retried
+    assert message in str(result)
+
+
+def test_rate_limit_keeps_the_wait_time():
+    err = status_error(groq.RateLimitError, 429, headers={"retry-after": "7"})
+    assert translate_groq_error(err, "m").retry_after == 7
+
+
+# ---- retry_after_seconds -------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "message, headers, expected",
+    [
+        ("rate limited", {"retry-after": "3"}, 3.0),
+        ("rate limited", {"retry-after": "2.5"}, 2.5),
+        ("Please try again in 5.289s. Visit ...", {}, 5.289),
+        ("Please try again in 1m30s.", {}, 90.0),
+        ("Please try again in 2h3m4.5s.", {}, 7384.5),
+        ("rate limited", {"retry-after": "soon"}, None),
+        ("rate limited", {}, None),
+    ],
+)
+def test_retry_after_seconds(message, headers, expected):
+    err = status_error(groq.RateLimitError, 429, message, headers)
+    assert retry_after_seconds(err) == expected
+
+
+# ---- backoff_delay and seconds_to_wait -----------------------------------
+
+
+@pytest.mark.parametrize("attempt", [1, 2, 3])
+def test_backoff_doubles_each_time(attempt):
+    expected = BACKOFF_BASE * 2 ** (attempt - 1)
+    for _ in range(20):  # randomness: check it's always in range
+        assert expected <= backoff_delay(attempt) <= expected + 0.5
+
+
+def test_wait_uses_groqs_time_when_given():
+    err = TemporaryAPIError("429", "rate_limited", retry_after=4)
+    assert seconds_to_wait(err, attempt=1) == 4
+
+
+def test_wait_falls_back_to_backoff():
+    err = TemporaryAPIError("timeout", "timeout")
+    assert BACKOFF_BASE <= seconds_to_wait(err, attempt=1) <= BACKOFF_BASE + 0.5
+
+
+def test_too_long_a_wait_gives_up():
+    err = TemporaryAPIError("429", "rate_limited", retry_after=MAX_RETRY_WAIT + 1)
+    with pytest.raises(QuizGenerationError, match="daily limit"):
+        seconds_to_wait(err, attempt=1)
